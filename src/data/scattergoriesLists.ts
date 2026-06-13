@@ -22,14 +22,14 @@ const ORIGINAL_1988: ScattergoriesList[] = [
       "Ciudades de España",
       "Cosas que están frías",
       "Material escolar",
-      "Equipos deportivos profesionales",
+      "Equipos de fútbol",
       "Insectos",
-      "Comidas de desayuno",
+      "Cosas que desayunas",
       "Muebles",
-      "Programas de TV",
-      "Cosas encontradas en el océano",
-      "Presidentes",
-      "Nombres de productos"
+      "Programas de televisión",
+      "Cosas que hay en el mar",
+      "Presidentes del Gobierno",
+      "Marcas comerciales"
     ]
   },
   {
@@ -39,13 +39,13 @@ const ORIGINAL_1988: ScattergoriesList[] = [
       "Verduras",
       "Provincias",
       "Cosas que tiras a la basura",
-      "Ocupaciones",
+      "Profesiones",
       "Electrodomésticos",
       "Personajes de dibujos animados",
       "Tipos de bebida",
-      "Grupos musicales",
-      "Nombres de tiendas",
-      "Cosas en un partido de fútbol",
+      "Grupos de música",
+      "Tipos de tiendas",
+      "Cosas que hay en un partido de fútbol",
       "Árboles",
       "Rasgos de personalidad"
     ]
@@ -57,13 +57,13 @@ const ORIGINAL_1988: ScattergoriesList[] = [
       "Prendas de vestir",
       "Postres",
       "Partes de un coche",
-      "Cosas encontradas en un mapa",
-      "Atletas",
+      "Cosas que hay en un mapa",
+      "Deportistas",
       "Palabras de 4 letras",
-      "Cosas en una nevera",
+      "Cosas que hay en la nevera",
       "Animales de granja",
       "Nombres de calles",
-      "Cosas en la playa",
+      "Cosas que hay en la playa",
       "Colores",
       "Herramientas"
     ]
@@ -75,32 +75,32 @@ const ORIGINAL_1988: ScattergoriesList[] = [
       "Deportes",
       "Títulos de canciones",
       "Partes del cuerpo",
-      "Comidas étnicas",
+      "Cocinas del mundo",
       "Cosas que gritas",
-      "Pájaros",
+      "Aves",
       "Nombre de chica",
-      "Formas de ir de aquí a allá",
-      "Cosas en una cocina",
-      "Villanos / monstruos",
+      "Medios de transporte",
+      "Cosas que hay en una cocina",
+      "Villanos y monstruos",
       "Flores",
-      "Cosas que reemplazas"
+      "Cosas que se reemplazan"
     ]
   },
   {
     id: 5,
     name: "Lista 5",
     categories: [
-      "Sándwiches",
-      "Cosas en un catálogo",
-      "Líderes mundiales / políticos",
-      "Asignaturas escolares",
+      "Bocadillos",
+      "Cosas que salen en un catálogo",
+      "Políticos y gobernantes",
+      "Asignaturas del colegio",
       "Excusas para llegar tarde",
       "Sabores de helado",
-      "Cosas que saltan / rebotan",
-      "Estrellas de televisión",
-      "Cosas en un parque",
-      "Ciudades extranjeras",
-      "Piedras / gemas",
+      "Cosas que botan o rebotan",
+      "Famosos de la tele",
+      "Cosas que hay en un parque",
+      "Ciudades del extranjero",
+      "Piedras y gemas",
       "Instrumentos musicales"
     ]
   },
@@ -108,36 +108,36 @@ const ORIGINAL_1988: ScattergoriesList[] = [
     id: 6,
     name: "Lista 6",
     categories: [
-      "Cosas que son pegajosas",
-      "Premios / ceremonias",
+      "Cosas pegajosas",
+      "Premios y galas",
       "Coches",
-      "Especias / hierbas",
+      "Especias y hierbas",
       "Malos hábitos",
-      "Cosméticos / artículos de tocador",
-      "Celebridades",
+      "Cosméticos y aseo personal",
+      "Famosos",
       "Utensilios de cocina",
-      "Reptiles / anfibios",
+      "Reptiles y anfibios",
       "Parques",
       "Actividades de ocio",
-      "Cosas a las que eres alérgico"
+      "Cosas a las que se puede ser alérgico"
     ]
   },
   {
     id: 7,
     name: "Lista 7",
     categories: [
-      "Personajes ficticios",
-      "Platos del menú",
+      "Personajes de ficción",
+      "Platos de un menú",
       "Revistas",
       "Capitales",
       "Tipos de caramelos",
       "Cosas para las que ahorras",
       "Calzado",
       "Algo que mantienes oculto",
-      "Cosas en una maleta",
-      "Cosas con cola",
-      "Equipamiento deportivo",
-      "Crímenes"
+      "Cosas que metes en una maleta",
+      "Animales con rabo",
+      "Material deportivo",
+      "Delitos"
     ]
   },
   {
@@ -145,16 +145,16 @@ const ORIGINAL_1988: ScattergoriesList[] = [
     name: "Lista 8",
     categories: [
       "Apodos",
-      "Cosas en el cielo",
-      "Ingredientes de pizza",
+      "Cosas que hay en el cielo",
+      "Ingredientes de una pizza",
       "Universidades",
       "Peces",
       "Países",
       "Cosas que tienen manchas",
-      "Figuras históricas",
+      "Personajes históricos",
       "Algo que te da miedo",
       "Unidades de medida",
-      "Cosas en esta habitación",
+      "Cosas que hay en esta habitación",
       "Títulos de libros"
     ]
   },
@@ -163,17 +163,17 @@ const ORIGINAL_1988: ScattergoriesList[] = [
     name: "Lista 9",
     categories: [
       "Restaurantes",
-      "Gente famosa (negativa)",
+      "Famosos por algo malo",
       "Frutas",
-      "Cosas en un botiquín",
+      "Cosas que hay en un botiquín",
       "Juguetes",
-      "Tareas domésticas",
-      "Masas de agua",
-      "Autores",
+      "Tareas de casa",
+      "Ríos, lagos y mares",
+      "Escritores",
       "Disfraces de Halloween",
       "Armas",
-      "Cosas que son redondas",
-      "Palabras asociadas con ejercicio"
+      "Cosas redondas",
+      "Palabras relacionadas con el ejercicio"
     ]
   },
   {
@@ -181,17 +181,17 @@ const ORIGINAL_1988: ScattergoriesList[] = [
     name: "Lista 10",
     categories: [
       "Héroes",
-      "Regalos / presentes",
-      "Términos cariñosos",
-      "Tipos de bailes",
-      "Cosas que son negras",
+      "Regalos",
+      "Formas de llamar a tu pareja",
+      "Tipos de baile",
+      "Cosas negras",
       "Vehículos",
       "Lugares tropicales",
       "Carreras universitarias",
       "Productos lácteos",
-      "Cosas en una tienda de souvenirs",
-      "Cosas en tu bolso / cartera",
-      "Récords mundiales"
+      "Cosas de una tienda de recuerdos",
+      "Cosas que llevas en el bolso o la cartera",
+      "Récords del mundo"
     ]
   },
   {
@@ -200,16 +200,16 @@ const ORIGINAL_1988: ScattergoriesList[] = [
     categories: [
       "Comida para bebés",
       "Dúos y tríos famosos",
-      "Cosas encontradas en un escritorio",
+      "Cosas que hay en un escritorio",
       "Lugares de vacaciones",
       "Enfermedades",
-      "Palabras asociadas con dinero",
-      "Cosas en una máquina expendedora",
+      "Palabras relacionadas con el dinero",
+      "Cosas que hay en una máquina expendedora",
       "Títulos de películas",
       "Juegos",
       "Cosas que llevas puestas",
       "Cervezas",
-      "Cosas en un circo"
+      "Cosas que hay en un circo"
     ]
   },
   {
@@ -217,14 +217,14 @@ const ORIGINAL_1988: ScattergoriesList[] = [
     name: "Lista 12",
     categories: [
       "Mujeres famosas",
-      "Medicina / drogas",
+      "Medicamentos",
       "Cosas hechas de metal",
       "Aficiones",
-      "Gente en uniforme",
+      "Gente que va de uniforme",
       "Cosas que enchufas",
       "Animales",
       "Idiomas",
-      "Nombres bíblicos",
+      "Nombres de la Biblia",
       "Comida basura",
       "Cosas que crecen",
       "Empresas"
@@ -238,72 +238,72 @@ const EDITION_2003: ScattergoriesList[] = [
     id: 13,
     name: "Lista 13",
     categories: [
-      "Cosas en un picnic",
-      "Cosas que son suaves",
-      "Cosas en una película de ciencia ficción",
-      "Cosas en la Casa Blanca",
+      "Cosas que llevas a un picnic",
+      "Cosas suaves",
+      "Cosas de una película de ciencia ficción",
+      "Cosas que hay en un palacio",
       "Cosas con las que juegan los niños",
-      "Cosas en una boda",
-      "Lugares calientes",
-      "Cosas en el espacio exterior",
-      "Encontrado en una residencia universitaria",
-      "Cosas en un restaurante",
+      "Cosas que hay en una boda",
+      "Lugares calurosos",
+      "Cosas que hay en el espacio",
+      "Cosas de una residencia de estudiantes",
+      "Cosas que hay en un restaurante",
       "Cantantes famosos",
-      "Cosas en un parque de atracciones"
+      "Cosas que hay en un parque de atracciones"
     ]
   },
   {
     id: 14,
     name: "Lista 14",
     categories: [
-      "Llevado por encima de la cintura",
-      "Cosas que son brillantes",
+      "Ropa de cintura para arriba",
+      "Cosas brillantes",
       "Cosas que tienen números",
-      "Encontrado en un gimnasio",
-      "Cosas en un safari",
-      "Formas de decir hola y adiós",
+      "Cosas que hay en un gimnasio",
+      "Cosas que ves en un safari",
+      "Formas de saludar y despedirse",
       "Cosas de los años sesenta",
-      "Cosas navideñas",
-      "Cosas en una oficina",
-      "Cosas en pares o conjuntos",
-      "Cosas en una autopista",
-      "Cosas en Las Vegas"
+      "Cosas de Navidad",
+      "Cosas que hay en una oficina",
+      "Cosas que van en pareja o en juego",
+      "Cosas que hay en una autopista",
+      "Cosas de un casino"
     ]
   },
   {
     id: 15,
     name: "Lista 15",
     categories: [
-      "Cosas en un zoo",
-      "Cosas con motores",
+      "Cosas que hay en un zoo",
+      "Cosas con motor",
       "Cosas que vuelan",
-      "Encontrado en una barra de ensaladas",
+      "Cosas de una ensalada",
       "Palabras que terminan en 'mente'",
-      "Cosas en una excursión",
-      "Cosas en un hotel",
-      "Comidas saludables",
-      "Encontrado en un aula",
-      "Cosas de fiesta",
+      "Cosas que llevas de excursión",
+      "Cosas que hay en un hotel",
+      "Comidas sanas",
+      "Cosas que hay en un aula",
+      "Cosas de una fiesta",
       "Razones para faltar al trabajo",
-      "Títulos que tiene la gente"
+      "Títulos y cargos de personas"
     ]
   },
   {
     id: 16,
     name: "Lista 16",
     categories: [
-      "Cosas en un desierto",
-      "Cosas en una novela de misterio",
-      "Jerga de ordenadores",
+      "Cosas que hay en un desierto",
+      "Cosas de una novela de misterio",
+      "Jerga informática",
       "Cosas ruidosas",
-      "Tipos de sopas / guisos",
+      "Tipos de sopas y guisos",
       "Términos matemáticos",
-      "Cosas subterráneas",
+      "Cosas que hay bajo tierra",
       "Cosas del Salvaje Oeste",
-      "Cosas en un aeropuerto",
+      "Cosas que hay en un aeropuerto",
       "Palabras con letras dobles",
-      "Encontrado en Nueva York",
-      "Cosas en cuentos de hadas"
+      "Cosas de Nueva York",
+      "Cosas de los cuentos de hadas"
     ]
   }
 ];
@@ -314,17 +314,17 @@ const REFILL_1: ScattergoriesList[] = [
     id: 17,
     name: "Animales",
     categories: [
-      "De TV, películas y libros",
+      "Animales de películas y dibujos",
       "Animales peligrosos",
       "Animales que nadan",
-      "Criaturas de cuatro patas",
+      "Animales de cuatro patas",
       "Cosas que comen los animales",
       "Mascotas",
-      "Animales encontrados en tierras extranjeras",
-      "Ruidos de animales",
-      "En el zoo",
-      "Mascotas",
-      "Animales que anuncian productos",
+      "Animales de otros países",
+      "Sonidos de animales",
+      "Animales que ves en el zoo",
+      "Animales nocturnos",
+      "Animales que salen en anuncios",
       "Animales que vuelan"
     ]
   },
@@ -332,18 +332,18 @@ const REFILL_1: ScattergoriesList[] = [
     id: 18,
     name: "Gente famosa",
     categories: [
-      "Estrellas de cine (vivas)",
-      "Estrellas de cine (fallecidas)",
-      "Figuras políticas",
-      "Personalidades deportivas",
+      "Actores de cine (vivos)",
+      "Actores de cine (fallecidos)",
+      "Políticos",
+      "Deportistas famosos",
       "Símbolos sexuales",
-      "Presentadores / periodistas",
+      "Presentadores y periodistas",
       "Cantantes",
       "Artistas",
-      "Celebridades que te gustaría conocer",
-      "Niños",
-      "Estrellas que aparecen en TV y películas",
-      "Líderes militares"
+      "Famosos que te gustaría conocer",
+      "Niños famosos",
+      "Famosos de cine y televisión",
+      "Militares famosos"
     ]
   },
   {
@@ -368,18 +368,18 @@ const REFILL_1: ScattergoriesList[] = [
     id: 20,
     name: "Comida y bebida",
     categories: [
-      "Productos agrícolas",
+      "Productos del campo",
       "Cócteles",
-      "Mariscos",
+      "Marisco",
       "Alimentos bajos en calorías",
-      "Comida encontrada en una delicatessen",
+      "Comida de charcutería",
       "Cereales de desayuno",
-      "Cualquier comida o bebida verde",
+      "Comida o bebida de color verde",
       "Refrescos",
       "Cosas asquerosas para comer o beber",
       "Aperitivos",
       "Alimentos fritos",
-      "En una lista de vinos"
+      "Vinos"
     ]
   },
   {
@@ -411,7 +411,7 @@ const REFILL_1: ScattergoriesList[] = [
       "Gente que va de puerta en puerta",
       "Nacionalidades",
       "Gente que trabaja de noche",
-      "Nombres de personas usados en canciones",
+      "Nombres que aparecen en canciones",
       "Gente que evitas",
       "Alguien de tu pasado",
       "Títulos que tiene la gente",
@@ -459,17 +459,17 @@ const REFILL_1: ScattergoriesList[] = [
     name: "Días escolares",
     categories: [
       "Términos matemáticos",
-      "Cosas que haces en sala de estudio",
-      "Cosas encontradas en una taquilla",
+      "Cosas que haces en una hora libre",
+      "Cosas que hay en una taquilla",
       "Cosas que estudias en historia",
       "Términos científicos",
       "Actividades extraescolares",
-      "Razones para ir a dirección",
-      "Razones para estar ausente",
-      "Cosas en un aula",
+      "Razones para ir al despacho del director",
+      "Razones para faltar a clase",
+      "Cosas que hay en un aula",
       "Cosas que estudias en geografía",
       "Cosas que haces en clase de gimnasia",
-      "Encontrado en la cafetería"
+      "Cosas que hay en la cafetería"
     ]
   },
   {
@@ -481,31 +481,31 @@ const REFILL_1: ScattergoriesList[] = [
       "Jugados al aire libre",
       "Libros, películas o programas de TV sobre deportes",
       "Términos deportivos",
-      "Atletas femeninas",
+      "Deportistas mujeres",
       "Eventos deportivos",
       "Nombre de un jugador de fútbol",
       "Nombre de un jugador de baloncesto",
       "Cosas que gritas a los árbitros",
-      "Eventos olímpicos",
-      "Atletas que hacen anuncios"
+      "Deportes olímpicos",
+      "Deportistas que salen en anuncios"
     ]
   },
   {
     id: 27,
     name: "Televisión",
     categories: [
-      "Programas de TV cancelados",
-      "Películas en TV",
-      "Programas de TV infantiles",
-      "Programas de comedia",
-      "Series de TV de larga duración",
+      "Programas de televisión cancelados",
+      "Películas que ponen en la tele",
+      "Programas de televisión infantiles",
+      "Programas de humor",
+      "Series de televisión de larga duración",
       "Programas que no te gustan",
-      "Cosas vendidas en anuncios",
-      "Nombres de personajes de TV",
-      "Estrellas femeninas",
-      "Estrellas masculinas",
-      "Cosas que haces mientras ves TV",
-      "Programas de TV diurnos"
+      "Cosas que venden en los anuncios",
+      "Nombres de personajes de televisión",
+      "Actrices famosas",
+      "Actores famosos",
+      "Cosas que haces mientras ves la tele",
+      "Programas de televisión de sobremesa"
     ]
   },
   {
