@@ -22,7 +22,6 @@ export interface GameConfig {
   // Game settings
   selectedVersionId: string;
   selectedListId: number;
-  bluetoothMode: boolean;
   freeMode: boolean;
   paperMode: boolean;
   randomMode: boolean;
@@ -42,9 +41,9 @@ export interface GameConfig {
 
 // Configuración por defecto
 export const DEFAULT_CONFIG: GameConfig = {
-  // Timer (valores de desarrollo para pruebas rápidas)
-  timerMinMinutes: 0.05, // 3 segundos
-  timerMaxMinutes: 0.1,  // 6 segundos
+  // Timer (duración real de juego; rango aleatorio entre min y max)
+  timerMinMinutes: 3,
+  timerMaxMinutes: 4,
   showTimer: true,
   warningEnabled: false,
   warningSeconds: 30,
@@ -61,7 +60,6 @@ export const DEFAULT_CONFIG: GameConfig = {
   // Game
   selectedVersionId: 'original_1988',
   selectedListId: 1,
-  bluetoothMode: false,
   freeMode: false,
   paperMode: false,
   randomMode: false,

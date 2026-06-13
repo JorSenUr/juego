@@ -8,8 +8,11 @@ export interface TimerConfig {
 }
 
 export const getRandomTimerDuration = (minMinutes: number, maxMinutes: number): number => {
-  const minMs = minMinutes * 60 * 1000;
-  const maxMs = maxMinutes * 60 * 1000;
+  // Defensa: si el usuario fijó min > max, intercambiar para no generar duraciones negativas/absurdas
+  const lo = Math.min(minMinutes, maxMinutes);
+  const hi = Math.max(minMinutes, maxMinutes);
+  const minMs = lo * 60 * 1000;
+  const maxMs = hi * 60 * 1000;
   return Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
 };
 

@@ -74,6 +74,17 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
   const [soundsMuted, setSoundsMuted] = useState<boolean>(getCurrentConfig().soundsMuted);
   const [waitingForScores, setWaitingForScores] = useState<boolean>(false);
 
+  // Refs espejo del estado que necesitan los listeners online registrados una sola vez (deps []).
+  // Sin esto, las closures capturan el estado del primer render (bug de closures rancias).
+  const currentListRef = useRef(currentList);
+  const timeRemainingRef = useRef(timeRemaining);
+  useEffect(() => { currentListRef.current = currentList; }, [currentList]);
+  useEffect(() => { timeRemainingRef.current = timeRemaining; }, [timeRemaining]);
+
+  // Guard de idempotencia: el esclavo online tiene timer local Y recibe TIMER_END del maestro;
+  // sin esto, la ronda termina dos veces (doble sonido / doble alerta). Se resetea al iniciar ronda.
+  const roundEndedRef = useRef(false);
+
 
   // FUNCIONES Y EFECTOS
   useEffect(() => {
@@ -151,7 +162,8 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
   // ========== HANDLER ROUND_START ==========
   const handleRoundStartReceived = async (event: any) => {
     console.log(`📩 handleRoundStartReceived procesando ROUND_START: ${event.data}`);
-    
+    roundEndedRef.current = false; // nueva ronda: rearmar el guard de fin de ronda
+
     const { letter, listId, versionId, listName, categories, timerDuration, timestamp } = event.data;
     
     try {
@@ -233,13 +245,14 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
     }
     soundManager.stopTimerSilent();
     
-    // Volver a waiting
+    // Volver a waiting (currentListRef evita la closure rancia del primer render)
+    const numCats = currentListRef.current.categories.length;
     setGameMode('waiting');
     setCurrentLetter('?');
-    setAnswers(Array(currentList.categories.length).fill(''));
-    setScores(Array(currentList.categories.length).fill(-1));
+    setAnswers(Array(numCats).fill(''));
+    setScores(Array(numCats).fill(-1));
     setPlayerScores(Array(config.numberOfPlayers).fill(''));
-    
+
     // Alert opcional
     Alert.alert(
       'Ronda Abandonada',
@@ -255,24 +268,31 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
     
     const config = getCurrentConfig();
     
+    // Guard: si la ronda ya terminó (el timer local del esclavo se adelantó), no repetir
+    if (roundEndedRef.current) {
+      console.log('⏭️ TIMER_END ignorado: la ronda ya había terminado localmente');
+      return;
+    }
+    roundEndedRef.current = true;
+
     // Detener timer
     if (timerRef.current) {
       timerRef.current.stop();
     }
     soundManager.stopTimer();
-    
+
     // Ir a scoring u offlineScoring según config
     if (config.paperMode) {
       setGameMode('offlineScoring');
     } else {
       setGameMode('scoring');
     }
-    
+
     // Alert opcional
     if (config.endGameAlertEnabled) {
       Alert.alert(config.endGameAlertTitle, '', [{ text: 'PUNTUAR' }]);
     }
-    
+
     console.log('✅ TIMER_END procesado en handleTimerEndReceived');
   };
 
@@ -285,11 +305,11 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
     const currentDate = new Date();
     const dateString = `${currentDate.getDate().toString().padStart(2, '0')}/${(currentDate.getMonth() + 1).toString().padStart(2, '0')}/${currentDate.getFullYear()} - ${currentDate.getHours().toString().padStart(2, '0')}:${currentDate.getMinutes().toString().padStart(2, '0')}`;
     
-    // Calcular duración
+    // Calcular duración (timeRemainingRef evita la closure rancia del primer render)
     let duration = '0:00';
     if (timerRef.current) {
       const totalDuration = timerRef.current.getDuration();
-      const elapsed = totalDuration - timeRemaining;
+      const elapsed = totalDuration - timeRemainingRef.current;
       duration = formatTime(elapsed);
     }
     
@@ -316,14 +336,15 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
       console.error('❌ Error al guardar ronda:', error);
     }
     
-    // 3. Limpiar estado
+    // 3. Limpiar estado (currentListRef evita la closure rancia del primer render)
+    const numCats = currentListRef.current.categories.length;
     setWaitingForScores(false);
     setGameMode('waiting');
     setCurrentLetter('?');
-    setAnswers(Array(currentList.categories.length).fill(''));
-    setScores(Array(currentList.categories.length).fill(-1));
+    setAnswers(Array(numCats).fill(''));
+    setScores(Array(numCats).fill(-1));
     setPlayerScores(Array(config.numberOfPlayers).fill(''));
-    
+
     // 4. Navegar a PartidaActual
     navigate('PartidaActual');
   };
@@ -350,6 +371,7 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
   };
 
   const startNewGame = async() => {
+    roundEndedRef.current = false; // nueva ronda: rearmar el guard de fin de ronda
     const gameConfig = getCurrentConfig();
 
     if (currentList.id !== gameConfig.selectedListId) {
@@ -446,6 +468,13 @@ const handleLetterContainerPress = () => {
   };
 
   const handleTimeUp = () => {
+    // Guard: esclavo online con timer local + TIMER_END del maestro → procesar el fin una sola vez
+    if (roundEndedRef.current) {
+      console.log('⏭️ handleTimeUp ignorado: la ronda ya había terminado');
+      return;
+    }
+    roundEndedRef.current = true;
+
     // DETENER EL TEMPORIZADOR
     if (timerRef.current) {
       timerRef.current.stop();
@@ -542,58 +571,6 @@ const handleLetterContainerPress = () => {
   };
 
 
-  /*const handleTimeUp = () => {
-    Alert.alert(
-      '¿TERMINAR TIEMPO?',
-      '¿Estás seguro de que quieres terminar el tiempo manualmente?',
-      [
-        { text: 'CANCELAR', style: 'cancel' },
-        { 
-          text: 'SÍ, TERMINAR', 
-          onPress: () => {
-            if (timerRef.current) {
-              timerRef.current.stop();
-            }
-            // Detener sonidos
-            soundManager.stopTimer();            
-            const config = getCurrentConfig();
-
-            if (config.onlineGameInProgress && config.isMasterDevice) {
-              connectionManager.endTimer();
-            }
-            
-            // Modo libre: volver directamente a waiting SIN alert
-            if (config.freeMode) {
-              setGameMode('waiting');
-              setCurrentLetter('?');
-              return;
-            }
-            
-            // Modo papel y boli: ir a offlineScoring SIN alert
-            if (config.paperMode) {
-              setGameMode('offlineScoring');
-              return;
-            }
-            
-            // Modo normal: ir a scoring SIN alert
-            setGameMode('scoring');
-          }
-        }
-      ]
-    );
-  };
-  */
-
-  /*
-  const updateAnswer = (index: number, text: string) => {
-    if (gameMode === 'playing' || (gameMode === 'waiting' && !config.isMasterDevice)) {
-      const newAnswers = [...answers];
-      newAnswers[index] = text;
-      setAnswers(newAnswers);
-    }
-  };
-  */
-
   const updateAnswer = (index: number, text: string) => {
     const config = getCurrentConfig(); // <-- FIX: Obtener config fresca
     
@@ -621,31 +598,6 @@ const handleLetterContainerPress = () => {
     setPlayerScores(newPlayerScores);
   };
 
-  const handleScoreButtonPress = (categoryIndex: number, score: number) => {
-    if (score === -1) {
-      Alert.prompt(
-        'Puntuación manual',
-        'Introduce la puntuación para esta respuesta:',
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          { 
-            text: 'OK', 
-            onPress: (value) => {
-              const numValue = parseInt(value || '0');
-              if (!isNaN(numValue) && numValue >= 0) {
-                updateScore(categoryIndex, numValue);
-              }
-            }
-          }
-        ],
-        'plain-text',
-        scores[categoryIndex].toString()
-      );
-    } else {
-      updateScore(categoryIndex, score);
-    }
-  };
-
   const getTotalScore = (): number => {
     return scores.reduce((total, score) => {
       return total + (score >= 0 ? score : 0);
@@ -670,54 +622,26 @@ const handleLetterContainerPress = () => {
     
     // ========== MODO ONLINE ==========
     if (config.onlineGameInProgress) {
-      // Preparar datos del jugador local
-      const myScore = config.paperMode 
+      const myScore = config.paperMode
         ? (playerScores[0] || 0)           // En papel: puntuación introducida
         : getTotalScore();                 // Normal: calculada
-      
-      const myAnswers = config.paperMode 
+      const myAnswers = config.paperMode
         ? []                               // En papel: sin respuestas
         : [...answers];                    // Normal: todas las respuestas
-      
-      // Enviar SCORE_SUBMIT al maestro
-      connectionManager.submitScore(
-        config.playerNames[0],  // Mi nombre
-        myScore,
-        myAnswers
-      );
-      
-      console.log('📤 SCORE_SUBMIT enviado:', { 
-        playerName: config.playerNames[0], 
-        score: myScore, 
-        answersCount: myAnswers.length 
-      });
-      
-      if (config.onlineGameInProgress) {
-        const myScore = config.paperMode 
-          ? (playerScores[0] || 0)
-          : getTotalScore();
-        
-        const myAnswers = config.paperMode 
-          ? []
-          : [...answers];
-        
-        connectionManager.submitScore(
-          config.playerNames[0],
-          myScore,
-          myAnswers
-        );
-        
-        console.log('📤 SCORE_SUBMIT enviado');
-        
-        // Mostrar indicador de espera
-        setWaitingForScores(true);
-        
-        return;
-      }
 
+      // Enviar SCORE_SUBMIT al maestro (una sola vez; submitScore además ignora duplicados)
+      connectionManager.submitScore(config.playerNames[0], myScore, myAnswers);
+      console.log('📤 SCORE_SUBMIT enviado:', {
+        playerName: config.playerNames[0],
+        score: myScore,
+        answersCount: myAnswers.length,
+      });
+
+      // Esperar a que el maestro recopile y devuelva ALL_SCORES
+      setWaitingForScores(true);
       return;
     }
-  
+
     // ========== MODO OFFLINE ==========
     const currentDate = new Date();
     const dateString = `${currentDate.getDate().toString().padStart(2, '0')}/${(currentDate.getMonth() + 1).toString().padStart(2, '0')}/${currentDate.getFullYear()} - ${currentDate.getHours().toString().padStart(2, '0')}:${currentDate.getMinutes().toString().padStart(2, '0')}`;
