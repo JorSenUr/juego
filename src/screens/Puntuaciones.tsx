@@ -254,8 +254,9 @@ const getChartDataNative = () => {
           text: 'ELIMINAR', 
           style: 'destructive',
           onPress: async () => {
-            // Eliminar todas las rondas con este gameId
-            const roundsToDelete = gameHistory.filter(entry => entry.gameId === gameId);
+            // Eliminar todas las rondas con este gameId — el mismo criterio que usa el
+            // agrupado (gameId || id), o las rondas antiguas sin gameId no se borrarían
+            const roundsToDelete = gameHistory.filter(entry => (entry.gameId || entry.id) === gameId);
             
             for (const round of roundsToDelete) {
               await deleteGameEntry(round.id);

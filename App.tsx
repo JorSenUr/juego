@@ -128,8 +128,14 @@ const App = () => {
       if (previousAppState.match(/inactive|background/) && nextAppState === 'active') {
         console.log('🔄 App volvió a primer plano, verificando conexión...');
         const config = getCurrentConfig();
-        
+
         if (config.onlineGameInProgress) {
+          // Si el bucle de auto-reconexión ya está en ello, no solapar otra manual
+          if (connectionManager.isAutoReconnecting()) {
+            console.log('⏭️ Auto-reconexión ya en curso, no se lanza otra manual');
+            setPreviousAppState(nextAppState);
+            return;
+          }
           console.log('🎮 Partida online en curso, intentando reconectar...');
           const reconnected = await connectionManager.attemptReconnect();
           

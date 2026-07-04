@@ -677,6 +677,13 @@ class ConnectionManager {
   }
 
   private handleScoreSubmit(data: { playerName: string; score: number; answers: string[] }) {
+    // Puntuación fuera de fase (llegó con la ronda ya cerrada, p. ej. retraso de red):
+    // ignorar — aceptarla dispararía un ALL_SCORES espurio de una sola puntuación
+    if (this.gameState !== 'scoring') {
+      console.log(`⏭️ SCORE_SUBMIT de ${data.playerName} ignorado: gameState=${this.gameState}`);
+      return;
+    }
+
     this.submittedScores.set(data.playerName, {
       score: data.score,
       answers: data.answers
@@ -1137,6 +1144,10 @@ class ConnectionManager {
   }
 
   saveReconnectionState() {
+    // Vamos a background: parar el watchdog para que al despertar no dispare con el
+    // reloj rancio y compita con la reconexión del App (se rearma al reconectar)
+    this.stopClientWatchdog();
+
     this.reconnectionData = {
       wasConnected: this.connectedPlayers.length > 0,
       role: this.getRole(),
@@ -1398,8 +1409,18 @@ class ConnectionManager {
   }
 
   getRole(): 'server' | 'client' | 'none' {
-    if (this.connectedPlayers.length === 0) return 'none';
-    return this.isServer ? 'server' : 'client';
+    // Por presencia de socket, no por connectedPlayers: un esclavo recién conectado
+    // aún no ha recibido PLAYERS_LIST_UPDATE y su lista está vacía — reportar 'none'
+    // ahí corrompía el snapshot de reconexión
+    if (this.isServer && this.server) return 'server';
+    if (!this.isServer && this.clientSocket) return 'client';
+    return 'none';
+  }
+
+  // ¿Hay un bucle de auto-reconexión en marcha? (lo consulta App.tsx al volver de
+  // background para no solapar una reconexión manual sobre la automática)
+  isAutoReconnecting(): boolean {
+    return this.isReconnecting;
   }
 
   getGameState(): 'waiting' | 'playing' | 'scoring' {

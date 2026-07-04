@@ -82,9 +82,12 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
   useEffect(() => { currentListRef.current = currentList; }, [currentList]);
   useEffect(() => { timeRemainingRef.current = timeRemaining; }, [timeRemaining]);
 
-  // Guard de idempotencia: el esclavo online tiene timer local Y recibe TIMER_END del maestro;
-  // sin esto, la ronda termina dos veces (doble sonido / doble alerta). Se resetea al iniciar ronda.
-  const roundEndedRef = useRef(false);
+  // Guard de fin de ronda. Doble función: (a) idempotencia — el esclavo online tiene timer
+  // local Y recibe TIMER_END del maestro; sin esto la ronda termina dos veces (doble sonido /
+  // doble alerta); (b) nace en true ("no hay ronda en marcha") para que un TIMER_END tardío
+  // no meta en puntuación, con todo vacío, a quien acaba de reconectar sin haber jugado.
+  // Se abre (false) al empezar una ronda: startNewGame / handleRoundStartReceived.
+  const roundEndedRef = useRef(true);
 
 
   // FUNCIONES Y EFECTOS
@@ -299,8 +302,18 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
 
   const handleAllScoresReceived = async (event: any) => {
     console.log('📩 handleAllScoresReceived procesando ALL_SCORES:', event.data);
-    
+
     const config = getCurrentConfig();
+
+    // Solo guardar la ronda si participé en ella: el broadcast también llega a quien
+    // acaba de reconectar y mira desde el lobby — su historial no debe contaminarse
+    // con rondas ajenas
+    const myName = config.playerNames[0];
+    const iPlayed = event.data.scores.some((s: any) => s.playerName === myName);
+    if (!iPlayed) {
+      console.log('⏭️ ALL_SCORES ignorado: no participé en esta ronda');
+      return;
+    }
     
     // 1. Preparar datos de la ronda con TODAS las puntuaciones
     const currentDate = new Date();
