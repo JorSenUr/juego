@@ -1423,6 +1423,11 @@ class ConnectionManager {
     return this.isReconnecting;
   }
 
+  // Participantes de la ronda que aún no han puntuado (para la UI del maestro, mejora c)
+  getPendingScorers(): string[] {
+    return this.roundParticipants.filter(p => !this.submittedScores.has(p));
+  }
+
   getGameState(): 'waiting' | 'playing' | 'scoring' {
     return this.gameState;
   }

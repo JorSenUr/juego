@@ -8,11 +8,12 @@ import {
   SafeAreaView,
   ScrollView,
   Alert,
+  Vibration,
 } from 'react-native';
 import { SCATTERGORIES_VERSIONS, getRandomLetter, getListById, getVersionById, generateRandomList, ScattergoriesList } from '../data/scattergoriesLists';
 import { GameTimer } from '../utils/timer';
 import { getCurrentConfig } from '../utils/gameConfig';
-import { saveGameResult, saveCurrentGameRound, finalizeCurrentGame } from '../data/storage';
+import { saveGameResult, saveCurrentGameRound, finalizeCurrentGame, loadCurrentGame } from '../data/storage';
 import { soundManager } from '../utils/soundManager';
 import { updateConfig } from '../utils/gameConfig';
 import { connectionManager } from '../utils/connectionManager';
@@ -75,12 +76,23 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
   const [soundsMuted, setSoundsMuted] = useState<boolean>(getCurrentConfig().soundsMuted);
   const [waitingForScores, setWaitingForScores] = useState<boolean>(false);
 
+  // Indicador de conexión (mejora b) y quién falta por puntuar (mejora c) — solo online
+  const [connectedCount, setConnectedCount] = useState<number>(
+    connectionManager.getConnectedPlayers().length
+  );
+  const [linkOk, setLinkOk] = useState<boolean>(true);
+  const [pendingScorers, setPendingScorers] = useState<string[]>([]);
+
   // Refs espejo del estado que necesitan los listeners online registrados una sola vez (deps []).
   // Sin esto, las closures capturan el estado del primer render (bug de closures rancias).
   const currentListRef = useRef(currentList);
   const timeRemainingRef = useRef(timeRemaining);
   useEffect(() => { currentListRef.current = currentList; }, [currentList]);
   useEffect(() => { timeRemainingRef.current = timeRemaining; }, [timeRemaining]);
+
+  // Letras ya jugadas en juego rápido (no persiste rondas, así que se lleva en memoria);
+  // en el resto de modos las letras usadas salen de las rondas guardadas (mejora d)
+  const freeModeUsedLettersRef = useRef<string[]>([]);
 
   // Guard de fin de ronda. Doble función: (a) idempotencia — el esclavo online tiene timer
   // local Y recibe TIMER_END del maestro; sin esto la ronda termina dos veces (doble sonido /
@@ -122,6 +134,20 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
     if (!config.onlineGameInProgress) return;
     
     const handleOnlineEvents = (event: any) => {
+
+      // Indicador de conexión (mejora b): cualquier tráfico implica enlace vivo;
+      // la pérdida se señala con los eventos de caída del maestro
+      if (event.type === 'SERVER_GOING_AWAY' || event.type === 'SHOW_RECONNECTION_MODAL') {
+        setLinkOk(false);
+      } else {
+        setLinkOk(true);
+      }
+      setConnectedCount(connectionManager.getConnectedPlayers().length);
+
+      // Quién falta por puntuar (mejora c) — el maestro tiene el dato en su CM
+      if (event.type === 'SCORE_SUBMIT' || event.type === 'PLAYER_LEFT' || event.type === 'ALL_SCORES') {
+        setPendingScorers(connectionManager.getPendingScorers());
+      }
 
       if (event.type === 'PLAYER_JOINED') {
         // Solo mostrar alerta si somos maestros
@@ -231,10 +257,13 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
         : undefined
     );
     
-    // 7. Cambiar a playing
+    // 7. Aviso físico de que la ronda empieza (mejora e): dos pulsos cortos
+    Vibration.vibrate([0, 300, 150, 300]);
+
+    // 8. Cambiar a playing
     setGameMode('playing');
     setIsFirstTime(false);
-    
+
     console.log('✅ ROUND_START procesado correctamente en handleRoundStartReceived');
   };
 
@@ -402,8 +431,30 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
 
     timerRef.current = new GameTimer(timerConfig);
     setShowTimer(gameConfig.showTimer);
-    
-    const letter = getRandomLetter(gameConfig.availableLetters);
+
+    // No repetir letra dentro de la misma partida (mejora d, configurable).
+    // Si se agotan las letras disponibles, se reinicia el ciclo completo.
+    let letterPool = gameConfig.availableLetters;
+    if (gameConfig.avoidRepeatLetters) {
+      let usedLetters: string[] = [];
+      if (gameConfig.freeMode) {
+        usedLetters = freeModeUsedLettersRef.current;
+      } else {
+        const game = await loadCurrentGame();
+        usedLetters = game ? game.rounds.map(r => r.letter) : [];
+      }
+      const unused = letterPool.filter(l => !usedLetters.includes(l));
+      if (unused.length > 0) {
+        letterPool = unused;
+      } else if (gameConfig.freeMode) {
+        freeModeUsedLettersRef.current = []; // ciclo completo agotado: empezar de nuevo
+      }
+    }
+
+    const letter = getRandomLetter(letterPool);
+    if (gameConfig.freeMode) {
+      freeModeUsedLettersRef.current.push(letter);
+    }
     setCurrentLetter(letter);
 
     if (gameConfig.onlineGameInProgress && gameConfig.isMasterDevice) {
@@ -653,6 +704,8 @@ const handleLetterContainerPress = () => {
 
       // Esperar a que el maestro recopile y devuelva ALL_SCORES
       setWaitingForScores(true);
+      // El submit propio del maestro no genera evento: refrescar la lista aquí (mejora c)
+      setPendingScorers(connectionManager.getPendingScorers());
       return;
     }
 
@@ -893,12 +946,26 @@ const handleLetterContainerPress = () => {
             <Text style={styles.statusText}>PULSA PARA NUEVA LETRA</Text>
           </View>
         )}
-        {showTimer && gameMode === 'playing' && 
-          ((config.isMasterDevice || config.freeMode) || 
+        {showTimer && gameMode === 'playing' &&
+          ((config.isMasterDevice || config.freeMode) ||
           (config.onlineGameInProgress && !config.isMasterDevice)) && (
           <Text style={styles.timer}>{formatTime(timeRemaining)}</Text>
         )}
       </TouchableOpacity>
+
+      {/* Indicador de conexión (mejora b) — solo en partida online */}
+      {config.onlineGameInProgress && (
+        <View style={styles.connectionBar}>
+          <Text style={styles.connectionText}>
+            {linkOk ? '🟢' : '🔴'}{' '}
+            {config.isMasterDevice
+              ? `${connectedCount} ${connectedCount === 1 ? 'jugador conectado' : 'jugadores conectados'}`
+              : linkOk
+                ? 'Conectado al organizador'
+                : 'Conexión perdida'}
+          </Text>
+        </View>
+      )}
 
       <ScrollView style={styles.content}>
         {/* MODO PAPEL Y BOLI: Puntuaciones simples por jugador */}
@@ -911,7 +978,14 @@ const handleLetterContainerPress = () => {
                 <Text style={[styles.offlineScoringTitle, { fontSize: 14, marginTop: 10, fontWeight: 'normal' }]}>
                   Tu puntuación ha sido enviada
                 </Text>
-                
+
+                {/* Quién falta por puntuar (mejora c) — dato que solo tiene el maestro */}
+                {config.isMasterDevice && pendingScorers.length > 0 && (
+                  <Text style={[styles.offlineScoringTitle, { fontSize: 14, marginTop: 6, fontWeight: 'normal' }]}>
+                    Faltan: {pendingScorers.join(', ')}
+                  </Text>
+                )}
+
                 {/* NUEVO: Botón solo para maestro */}
                 {config.isMasterDevice && (
                   <TouchableOpacity 
@@ -1130,6 +1204,16 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     marginTop: 10,
     fontFamily: 'sans-serif',
+  },
+  connectionBar: {
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginBottom: 4,
+  },
+  connectionText: {
+    fontSize: 12,
+    color: '#666',
+    fontFamily: 'Roboto',
   },
   offlineScoringContainer: {
     backgroundColor: '#FFFFFF',

@@ -214,6 +214,16 @@ const Configuracion = ({ navigate, goBack }: ConfiguracionProps) => {
               ⚠️ Al salir se guardarán las letras por defecto si no seleccionas ninguna
             </Text>
           )}
+
+          <View style={styles.switchRow}>
+            <Text style={styles.label}>NO REPETIR LETRA EN LA PARTIDA:</Text>
+            <Switch
+              value={config.avoidRepeatLetters}
+              onValueChange={(value) => handleConfigChange('avoidRepeatLetters', value)}
+              trackColor={{ false: '#767577', true: '#D2691E' }}
+              thumbColor={config.avoidRepeatLetters ? '#8B0000' : '#f4f3f4'}
+            />
+          </View>
         </View>
 
         {/* 4. GESTIÓN DE JUGADORES FAVORITOS */}

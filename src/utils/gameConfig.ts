@@ -31,6 +31,7 @@ export interface GameConfig {
   
   // Letters settings
   availableLetters: string[];
+  avoidRepeatLetters: boolean; // no repetir letra dentro de la misma partida
 
   // Sound settings
   soundTimerEnabled: boolean;
@@ -69,6 +70,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   
   // Letters (letras por defecto sin las difíciles K, Q, W, X, Y, Z)
   availableLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
+  avoidRepeatLetters: true,
 
   // Sound settings
   soundTimerEnabled: true,

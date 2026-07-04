@@ -39,8 +39,12 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
 
   const handleIniciarPartida = async () => {
     const trimmedName = playerName.trim() || 'Organizador';
-    await updateConfig({ 
+    // Recordar el nombre para la próxima vez (mejora a)
+    const names = [...getCurrentConfig().playerNames];
+    names[0] = trimmedName;
+    await updateConfig({
       isMasterDevice: true,
+      playerNames: names,
     })
 
     const started = await connectionManager.startServer(trimmedName);
@@ -101,9 +105,13 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
     
     if (connected) {
       setUserRole('slave');
+      // Recordar el nombre para la próxima vez (mejora a)
+      const names = [...getCurrentConfig().playerNames];
+      names[0] = playerName.trim() || 'Jugador';
       await updateConfig({
         isMasterDevice: false,
         lastServerIdentifier: idNum,
+        playerNames: names,
       });
       
       // Limpiar listener anterior si existe
