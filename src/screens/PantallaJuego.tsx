@@ -64,7 +64,8 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
     const list = getInitialList();
     return Array(list.categories.length).fill(-1);
   });
-  const [playerScores, setPlayerScores] = useState<number[]>([]);
+  // number tras puntuar; '' mientras el campo está vacío (los inputs trabajan con texto)
+  const [playerScores, setPlayerScores] = useState<Array<number | string>>([]);
   const [timeRemaining, setTimeRemaining] = useState<number>(0);
   const [showTimer, setShowTimer] = useState<boolean>(false);
   const [isFirstTime, setIsFirstTime] = useState<boolean>(true);
@@ -623,7 +624,7 @@ const handleLetterContainerPress = () => {
     // ========== MODO ONLINE ==========
     if (config.onlineGameInProgress) {
       const myScore = config.paperMode
-        ? (playerScores[0] || 0)           // En papel: puntuación introducida
+        ? (Number(playerScores[0]) || 0)   // En papel: puntuación introducida ('' → 0)
         : getTotalScore();                 // Normal: calculada
       const myAnswers = config.paperMode
         ? []                               // En papel: sin respuestas
@@ -655,14 +656,14 @@ const handleLetterContainerPress = () => {
       gameMode = 'paper';
       playersData = config.playerNames.slice(0, config.numberOfPlayers).map((name, index) => ({
         name,
-        score: playerScores[index] || 0,
+        score: Number(playerScores[index]) || 0,
         answers: []
       }));
     } else {
       gameMode = 'normal';
       playersData = config.playerNames.slice(0, config.numberOfPlayers).map((name, index) => ({
         name,
-        score: index === 0 ? getTotalScore() : (playerScores[index] || 0),
+        score: index === 0 ? getTotalScore() : (Number(playerScores[index]) || 0),
         answers: index === 0 ? [...answers] : []
       }));
     }

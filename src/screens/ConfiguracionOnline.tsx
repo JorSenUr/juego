@@ -149,8 +149,10 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
   };
 
   const handleCancelar = async () => {
-    await connectionManager.disconnect();
-    
+    // Si somos esclavo, avisar al maestro antes de cerrar (PLAYER_LEAVING, bug 4);
+    // si somos maestro, el disconnect de leaveGame cierra el servidor igual que antes
+    await connectionManager.leaveGame();
+
     if (serverEventListenerRef.current) {
       connectionManager.removeEventListener(serverEventListenerRef.current);
       serverEventListenerRef.current = null;

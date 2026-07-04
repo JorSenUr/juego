@@ -111,12 +111,13 @@ const MenuPrincipal = ({ navigate, goBack }: MenuPrincipalProps) => {
         '¿Quieres abandonar la partida?\n\nTus rondas se guardarán en el historial.',
         [
           { text: 'CANCELAR', style: 'cancel' },
-          { 
-            text: 'ABANDONAR', 
+          {
+            text: 'ABANDONAR',
             style: 'destructive',
             onPress: async () => {
               await finalizeCurrentGame();
-              await connectionManager.disconnect();
+              // leaveGame avisa al maestro (PLAYER_LEAVING) antes de cerrar el socket (bug 4)
+              await connectionManager.leaveGame();
               await updateConfig({ onlineGameInProgress: false });
               checkGameStatus(); // Recargar estado
             }

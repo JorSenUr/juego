@@ -3,6 +3,7 @@
 import TcpSocket from 'react-native-tcp-socket';
 import { Platform } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
+import { persistReconnectionState, clearReconnectionState } from '../data/storage';
 
 interface ReconnectionData {
   wasConnected: boolean;
@@ -34,6 +35,14 @@ export type GameEvent =
     }
   | {
       type: 'PLAYER_LEFT';
+      data: {
+        playerName: string;
+      };
+    }
+  | {
+      // Aviso explícito "me voy" del esclavo antes de cerrar su socket (spec §10.4):
+      // el maestro reacciona al instante en vez de depender del 'close' del socket
+      type: 'PLAYER_LEAVING';
       data: {
         playerName: string;
       };
@@ -160,7 +169,22 @@ class ConnectionManager {
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private lastHeartbeatReceived: Map<string, number> = new Map();
   private readonly HEARTBEAT_INTERVAL = 10000; // 10 segundos
-  private readonly HEARTBEAT_TIMEOUT = 30000; // 30 segundos
+  // 90 s (spec §10.2): tolerante con apps en background legítimo; las salidas voluntarias
+  // ya no dependen de este timeout porque el esclavo avisa con PLAYER_LEAVING
+  private readonly HEARTBEAT_TIMEOUT = 90000;
+  // Watchdog del esclavo (spec §10.2 / bug 3.8): si el maestro deja de enviar PINGs,
+  // dar la conexión por perdida sin esperar al 'close' del socket
+  private readonly CLIENT_PING_TIMEOUT = 35000;
+  private clientWatchdog: NodeJS.Timeout | null = null;
+  private lastPingReceived: number = 0;
+  // Timeout de recogida de puntuaciones (spec §10.3): la ronda no se cuelga
+  // si un participante nunca envía su puntuación
+  private readonly SCORE_COLLECTION_TIMEOUT = 180000; // 3 min desde la primera puntuación
+  private scoreTimeout: NodeJS.Timeout | null = null;
+  // Jugadores que participan en la ronda en curso (fijado en startRound). Es la lista
+  // contra la que se comprueba si están todas las puntuaciones — los reconectados a
+  // mitad de ronda (pendingReconnections) no bloquean el ALL_SCORES (bug 3.2)
+  private roundParticipants: string[] = [];
   private scoreAlreadySubmitted: boolean = false;
   private expectedPlayersAfterReconnect: string[] = [];
   private isReconnecting: boolean = false;
@@ -345,14 +369,17 @@ class ConnectionManager {
                 type: 'PLAYER_JOINED',
                 data: { playerName }
               });
-              
+
               // Listener permanente de error (solo después de conectar)
               this.clientSocket.on('error', (error: any) => {
                 if (!this.isReconnecting) {
                   console.error('❌ Error en conexión establecida:', error);
                 }
               });
-              
+
+              // Vigilar los PINGs del maestro (spec §10.2 / bug 3.8)
+              this.startClientWatchdog();
+
               resolve(true);
             }
           }
@@ -400,13 +427,14 @@ class ConnectionManager {
 
         this.clientSocket.on('close', () => {
           console.log('🔌 Desconectado del servidor');
-          
+          this.stopClientWatchdog(); // evitar que el watchdog dispare sobre un socket ya cerrado
+
           // NO disparar reconexión si ya hay una en curso
           if (this.isReconnecting) {
             console.log('⚠️ Reconexión ya en curso, ignorando close...');
             return;
           }
-          
+
           // Intentar reconexión automática si había partida en curso
           if (this.gameState !== 'waiting') {
             console.log('🔄 Conexión perdida durante partida, intentando reconectar...');
@@ -444,9 +472,26 @@ class ConnectionManager {
       this.lastHeartbeatReceived.set(event.data.playerName, Date.now());
     }
     
+    // Registrar el latido del maestro (ESCLAVO) — alimenta el watchdog del cliente
+    if (event.type === 'HEARTBEAT_PING' && !this.isServer) {
+      this.lastPingReceived = Date.now();
+    }
+
     // ========== EVENTOS DEL MASTER ==========
     if (this.isServer) {
       switch (event.type) {
+        case 'PLAYER_LEAVING': {
+          // El esclavo avisa de que se va (spec §10.4): reaccionar al instante
+          const leavingName = event.data.playerName;
+          console.log(`👋 ${leavingName} avisa de que abandona la partida`);
+          const leavingSocket = this.clients.get(leavingName);
+          if (leavingSocket) {
+            try { leavingSocket.destroy(); } catch (e) {}
+            this.clients.delete(leavingName); // así el 'close' posterior no duplica el PLAYER_LEFT
+          }
+          this.handlePlayerLeft(leavingName);
+          break;
+        }
         case 'REQUEST_SYNC':
           // Un esclavo solicita sincronización después de reconectarse
           console.log('📡 Solicitud de sincronización de:', event.data.playerName);
@@ -504,13 +549,14 @@ class ConnectionManager {
 
         case 'SERVER_GOING_AWAY':
           console.log('📢 Servidor notificó que se va...');
-          
+          this.stopClientWatchdog(); // el maestro se va a propósito: no es un timeout
+
           // Marcar reconexión antes de cerrar socket (evita que on('close') dispare otro)
           const wasPlaying = this.gameState === 'playing';
           if (wasPlaying) {
             this.isReconnecting = true;
           }
-          
+
           // Cerrar socket actual
           if (this.clientSocket) {
             try {
@@ -584,31 +630,49 @@ class ConnectionManager {
   }
 
   private handlePlayerLeft(playerName: string) {
-    // Eliminar de connectedPlayers
+    // Un jugador "pending" (reconectado a mitad de partida, esperando la próxima ronda)
+    // está en AMBAS listas; uno activo, solo en connectedPlayers.
     const index = this.connectedPlayers.indexOf(playerName);
+    const pendingIndex = this.pendingReconnections.indexOf(playerName);
+    const wasActive = index > -1 && pendingIndex === -1;
+
     if (index > -1) {
       this.connectedPlayers.splice(index, 1);
     }
-    
-    // Eliminar de pendingReconnections también
-    const pendingIndex = this.pendingReconnections.indexOf(playerName);
     if (pendingIndex > -1) {
       this.pendingReconnections.splice(pendingIndex, 1);
       console.log(`🧹 ${playerName} eliminado de reconexiones pendientes`);
     }
-    
-    // Solo notificar si estaba en alguna de las dos listas
+
+    // Sacar de los participantes de la ronda en curso; si era el último que faltaba
+    // por puntuar, cerrar la ronda para no dejarla colgada (spec §10.3)
+    const rpIndex = this.roundParticipants.indexOf(playerName);
+    if (rpIndex > -1) {
+      this.roundParticipants.splice(rpIndex, 1);
+      if (this.isServer && this.gameState === 'scoring') {
+        const remaining = this.roundParticipants.filter(p => !this.submittedScores.has(p));
+        if (remaining.length === 0 && this.submittedScores.size > 0) {
+          console.log('🏁 El jugador que faltaba se fue: cerrando ronda con lo recibido');
+          this.sendAllScores();
+        }
+      }
+    }
+
     if (index > -1 || pendingIndex > -1) {
       this.broadcastPlayersList();
-      
-      const event = {
-        type: 'PLAYER_LEFT' as const,
-        data: { playerName }
-      };
-      
-      this.sendEvent(event);
-      
-      this.eventCallbacks.forEach(callback => callback(event));
+
+      // Solo avisar (Alert en el maestro) si el jugador estaba realmente en la partida;
+      // los que solo esperaban reconexión no generan aviso (bug 6)
+      if (wasActive) {
+        const event = {
+          type: 'PLAYER_LEFT' as const,
+          data: { playerName }
+        };
+        this.sendEvent(event);
+        this.eventCallbacks.forEach(callback => callback(event));
+      } else {
+        console.log(`🤫 ${playerName} solo esperaba reconexión: sin aviso de abandono`);
+      }
     }
   }
 
@@ -627,18 +691,51 @@ class ConnectionManager {
     }
     
     console.log('✅ Puntuación recibida de:', data.playerName);
-    
-    // Calcular cuántos jugadores se esperan (conectados + esperando reconexión)
-    const totalExpected = this.connectedPlayers.length + this.expectedPlayersAfterReconnect.length;
-    
-    console.log(`📊 Puntuaciones: ${this.submittedScores.size}/${totalExpected} (conectados: ${this.connectedPlayers.length}, esperando: ${this.expectedPlayersAfterReconnect.length})`);
-    
-    if (this.submittedScores.size === totalExpected) {
+
+    // Se espera la puntuación de los PARTICIPANTES de la ronda (fijados en startRound),
+    // no de todos los conectados: los reconectados a mitad (pending) no jugaron esta
+    // ronda y no deben bloquear el ALL_SCORES (bug 3.2). Fallback por si no hay lista
+    // (p. ej. maestro restaurado a mitad de ronda): conectados menos pendientes.
+    const expected = this.roundParticipants.length > 0
+      ? this.roundParticipants
+      : this.connectedPlayers.filter(p => !this.pendingReconnections.includes(p));
+    const remaining = expected.filter(p => !this.submittedScores.has(p));
+
+    console.log(`📊 Puntuaciones: ${this.submittedScores.size}; faltan: ${remaining.join(', ') || '(ninguna)'}`);
+
+    if (remaining.length === 0) {
       this.sendAllScores();
+    } else if (!this.scoreTimeout) {
+      // Primera puntuación sin estar completos: armar el timeout de recogida (spec §10.3)
+      this.scoreTimeout = setTimeout(() => {
+        this.scoreTimeout = null;
+        if (this.gameState === 'scoring' && this.submittedScores.size > 0) {
+          console.log('⏰ Timeout de puntuaciones: cerrando la ronda con lo recibido');
+          this.sendAllScores();
+        }
+      }, this.SCORE_COLLECTION_TIMEOUT);
+    }
+  }
+
+  private clearScoreTimeout() {
+    if (this.scoreTimeout) {
+      clearTimeout(this.scoreTimeout);
+      this.scoreTimeout = null;
     }
   }
 
   private sendAllScores() {
+    this.clearScoreTimeout();
+
+    // Participantes que nunca llegaron a puntuar (timeout o cierre forzado): 0 puntos,
+    // así la ronda queda completa y las tablas no cojean (spec §10.3)
+    this.roundParticipants.forEach(name => {
+      if (!this.submittedScores.has(name)) {
+        this.submittedScores.set(name, { score: 0, answers: [] });
+        console.log(`0️⃣ ${name} no envió puntuación: registrado con 0 puntos`);
+      }
+    });
+
     const scores = Array.from(this.submittedScores.entries()).map(([playerName, data]) => ({
       playerName,
       score: data.score,
@@ -658,11 +755,12 @@ class ConnectionManager {
     
     this.sendEvent(event);
     this.eventCallbacks.forEach(callback => callback(event));
-    
+
     this.submittedScores.clear();
+    this.roundParticipants = [];
     this.gameState = 'waiting';
     this.processPendingReconnections();
-    
+
     console.log('✅ Todas las puntuaciones enviadas');
   }
 
@@ -795,7 +893,14 @@ class ConnectionManager {
       });
       this.pendingReconnections = [];
     }
-    
+
+    // Fijar los participantes de ESTA ronda (los pending ya se promovieron arriba)
+    // y limpiar restos de la ronda anterior (spec §10.3)
+    this.roundParticipants = [...this.connectedPlayers];
+    this.submittedScores.clear();
+    this.clearScoreTimeout();
+    console.log(`🎯 Participantes de la ronda: ${this.roundParticipants.join(', ')}`);
+
     this.sendEvent({
       type: 'ROUND_START',
       data: {
@@ -877,7 +982,15 @@ class ConnectionManager {
 
   async manualReconnect(): Promise<boolean> {
     console.log('🔄 Intento de reconexión manual...');
-    const connected = await this.connectToDevice(this.serverIp, this.myName);
+    // Fallback a los datos de reconexión: disconnect() vacía serverIp/myName y el
+    // reintento contra IP vacía era el síntoma del bug 2
+    const ip = this.serverIp || this.reconnectionData.serverIp;
+    const name = this.myName || this.reconnectionData.playerName;
+    if (!ip || !name) {
+      console.log('❌ Sin IP/nombre para reconectar (ni actuales ni guardados)');
+      return false;
+    }
+    const connected = await this.connectToDevice(ip, name);
     
     if (connected) {
       console.log('✅ Reconexión manual exitosa');
@@ -955,9 +1068,15 @@ class ConnectionManager {
       
       console.log('💾 Datos de reconexión guardados:', this.reconnectionData);
       
-      // Detener heartbeat si existe
+      // Detener heartbeat, watchdog y timeout de puntuaciones si existen
       this.stopHeartbeat();
-      
+      this.stopClientWatchdog();
+      this.clearScoreTimeout();
+
+      // Un disconnect es un desmontaje deliberado: el snapshot persistido ya no aplica
+      // (spec §10.1). Fire-and-forget.
+      clearReconnectionState();
+
       // SERVIDOR: cerrar servidor y todos los sockets cliente
       if (this.isServer && this.server) {
         // Cerrar todos los sockets de clientes
@@ -1004,6 +1123,8 @@ class ConnectionManager {
       this.currentRoundListId = 0;
       this.currentRoundVersionId = '';
       this.expectedPlayersAfterReconnect = [];
+      this.roundParticipants = [];
+      this.lastPingReceived = 0;
       this.isReconnecting = false;
       
       // ⚠️ NO borrar eventCallbacks aquí - deben persistir entre partidas
@@ -1016,22 +1137,45 @@ class ConnectionManager {
   }
 
   saveReconnectionState() {
-  this.reconnectionData = {
-    wasConnected: this.connectedPlayers.length > 0,
-    role: this.getRole(),
-    serverIp: this.serverIp,
-    playerName: this.myName,
-    gameState: this.gameState,
-    currentGameConfig: this.currentGameConfig,
-    currentRoundLetter: this.currentRoundLetter,
-    currentRoundListName: this.currentRoundListName,
-    currentRoundListId: this.currentRoundListId,
-    currentRoundVersionId: this.currentRoundVersionId,
-    expectedPlayers: [...this.connectedPlayers]
-  };
-  
-  console.log('💾 Datos de reconexión guardados:', this.reconnectionData);
-}
+    this.reconnectionData = {
+      wasConnected: this.connectedPlayers.length > 0,
+      role: this.getRole(),
+      serverIp: this.serverIp,
+      playerName: this.myName,
+      gameState: this.gameState,
+      currentGameConfig: this.currentGameConfig,
+      currentRoundLetter: this.currentRoundLetter,
+      currentRoundListName: this.currentRoundListName,
+      currentRoundListId: this.currentRoundListId,
+      currentRoundVersionId: this.currentRoundVersionId,
+      expectedPlayers: [...this.connectedPlayers]
+    };
+
+    // Persistir en AsyncStorage con marca de tiempo (spec §10.1): sobrevive a la muerte
+    // del proceso en background. Fire-and-forget: Android da margen al ir a background.
+    persistReconnectionState(this.reconnectionData);
+
+    console.log('💾 Datos de reconexión guardados (memoria + disco):', this.reconnectionData);
+  }
+
+  // Restaurar el snapshot persistido tras un arranque en frío (spec §10.1)
+  restoreReconnectionData(data: ReconnectionData) {
+    this.reconnectionData = data;
+    console.log('📥 Datos de reconexión restaurados desde disco:', data);
+  }
+
+  // Salida voluntaria del esclavo: avisar al maestro ANTES de cerrar (spec §10.4, bug 4)
+  async leaveGame(): Promise<void> {
+    if (!this.isServer && this.clientSocket) {
+      this.sendEvent({
+        type: 'PLAYER_LEAVING',
+        data: { playerName: this.myName }
+      });
+      // Margen para que el aviso salga por el socket antes de destruirlo
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    await this.disconnect();
+  }
   
   async attemptReconnect(): Promise<boolean> {
     console.log('🔄 Intentando reconexión...', this.reconnectionData);
@@ -1060,6 +1204,11 @@ class ConnectionManager {
           this.expectedPlayersAfterReconnect = this.reconnectionData.expectedPlayers.filter(
             p => p !== this.myName
           );
+          // Si la ronda seguía en marcha, los esperados eran sus participantes:
+          // restaurar la lista para que el conteo de puntuaciones funcione (spec §10.3)
+          if (this.gameState === 'playing' || this.gameState === 'scoring') {
+            this.roundParticipants = [...this.reconnectionData.expectedPlayers];
+          }
           console.log('⏳ Esperando reconexión de:', this.expectedPlayersAfterReconnect);
           console.log('✅ Estado de partida restaurado');
           return true;
@@ -1175,6 +1324,40 @@ class ConnectionManager {
     }
   }
 
+  // ========== WATCHDOG DEL CLIENTE (spec §10.2 / bug 3.8) ==========
+  // El esclavo vigila los PINGs del maestro: si desaparece sin avisar (crash, no un
+  // background ordenado con SERVER_GOING_AWAY), no esperar al 'close' del socket.
+  private startClientWatchdog() {
+    this.stopClientWatchdog();
+    this.lastPingReceived = Date.now();
+
+    this.clientWatchdog = setInterval(() => {
+      if (!this.clientSocket || this.isReconnecting) return;
+
+      const silence = Date.now() - this.lastPingReceived;
+      if (silence > this.CLIENT_PING_TIMEOUT) {
+        console.log(`💔 Sin PING del maestro en ${Math.round(silence / 1000)}s: conexión perdida`);
+        this.stopClientWatchdog();
+        try { this.clientSocket.destroy(); } catch (e) {}
+        // El 'close' del socket dispara la reconexión automática si estamos en partida;
+        // en waiting no hay auto-reconexión, así que mostramos el modal manual
+        if (this.gameState === 'waiting') {
+          this.clientSocket = null;
+          this.showReconnectionModal();
+        }
+      }
+    }, 10000);
+
+    console.log('🐕 Watchdog de PINGs del maestro iniciado');
+  }
+
+  private stopClientWatchdog() {
+    if (this.clientWatchdog) {
+      clearInterval(this.clientWatchdog);
+      this.clientWatchdog = null;
+    }
+  }
+
   private checkHeartbeatTimeouts() {
     const now = Date.now();
     const disconnectedPlayers: string[] = [];
@@ -1182,7 +1365,9 @@ class ConnectionManager {
     this.connectedPlayers.forEach(playerName => {
       // Saltar el master (nosotros mismos)
       if (playerName === this.myName) return;
-      
+      // Saltar a quien espera reconexión: no expulsar a quien acaba de volver (spec §10.2)
+      if (this.pendingReconnections.includes(playerName)) return;
+
       const lastHeartbeat = this.lastHeartbeatReceived.get(playerName) || 0;
       const timeSinceLastHeartbeat = now - lastHeartbeat;
       

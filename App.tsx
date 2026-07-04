@@ -17,7 +17,7 @@ import PartidaActual from './src/screens/PartidaActual';
 import SeleccionRol from './src/screens/SeleccionRol'; // <--- IMPORTADO
 import ConfiguracionOnline from './src/screens/ConfiguracionOnline';
 import { initializeConfig, getCurrentConfig, updateConfig } from './src/utils/gameConfig';
-import { isGameInProgress, loadCurrentGame, finalizeCurrentGame } from './src/data/storage';
+import { isGameInProgress, loadCurrentGame, finalizeCurrentGame, loadReconnectionState, clearReconnectionState } from './src/data/storage';
 import { AppState } from 'react-native';
 import { soundManager } from './src/utils/soundManager';
 import { connectionManager } from './src/utils/connectionManager';
@@ -38,11 +38,56 @@ const App = () => {
   useEffect(() => {
     const init = async () => {
       await initializeConfig();
-      // Resetear conexiones al abrir la app
+
+      // ¿Murió el proceso con una partida online en marcha? (spec §10.1)
+      // Si hay un snapshot de reconexión RECIENTE, ofrecer reconectar en vez de
+      // resetear a ciegas (resetear siempre mataba la reconexión — bug 2/1;
+      // no resetear nunca dejaba partidas fantasma — bug 9).
+      const RECONNECT_WINDOW_MS = 2 * 60 * 1000;
+      const config = getCurrentConfig();
+      const persisted = await loadReconnectionState();
+      const isFresh = persisted !== null && (Date.now() - persisted.savedAt) < RECONNECT_WINDOW_MS;
+
+      if (isFresh && config.onlineGameInProgress && persisted!.data?.wasConnected) {
+        const discardAndReset = async () => {
+          await clearReconnectionState();
+          await connectionManager.disconnect();
+          await updateConfig({ onlineGameInProgress: false });
+        };
+
+        Alert.alert(
+          'Partida online interrumpida',
+          'La app se cerró con una partida online en curso. ¿Quieres intentar reconectarte?',
+          [
+            { text: 'DESCARTAR', style: 'cancel', onPress: discardAndReset },
+            {
+              text: 'RECONECTAR',
+              onPress: async () => {
+                connectionManager.restoreReconnectionData(persisted!.data);
+                const reconnected = await connectionManager.attemptReconnect();
+                if (reconnected) {
+                  // La ronda en curso se perdió con el proceso: retomar en el lobby.
+                  // El maestro reenviará GAME_START/ROUND_START y todos se resincronizan.
+                  connectionManager.updateGameState('waiting');
+                  Alert.alert('Reconectado', 'Te has reconectado a la partida.', [
+                    { text: 'OK', onPress: () => navigate('PantallaJuego') }
+                  ]);
+                } else {
+                  await discardAndReset();
+                  Alert.alert('Sin conexión', 'No se pudo reconectar. La partida se ha descartado.');
+                }
+              }
+            }
+          ],
+          { cancelable: false }
+        );
+        return; // no resetear: la decisión queda en manos del usuario
+      }
+
+      // Caso normal (sin snapshot o caducado): resetear conexiones al abrir la app
+      await clearReconnectionState();
       await connectionManager.disconnect();
-        await updateConfig({ 
-        onlineGameInProgress: false,
-      });
+      await updateConfig({ onlineGameInProgress: false });
     };
     init();
   }, []);

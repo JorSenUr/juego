@@ -6,6 +6,7 @@ const STORAGE_KEYS = {
   CONFIG: '@scattergories:config',
   GAME_HISTORY: '@scattergories:game_history',
   CURRENT_GAME: '@scattergories:current_game',
+  RECONNECTION_STATE: '@scattergories:reconnection_state',
 };
 
 // Interfaces para el historial
@@ -230,6 +231,42 @@ export const isGameInProgress = async (): Promise<boolean> => {
   } catch (error) {
     console.error('Error checking if game is in progress:', error);
     return false;
+  }
+};
+
+// ==================== ESTADO DE RECONEXIÓN ONLINE ====================
+// Snapshot del estado de red para sobrevivir a la muerte del proceso en background.
+// Con marca de tiempo: al arrancar, la app ofrece reconectar solo si es reciente.
+
+export interface PersistedReconnectionState {
+  savedAt: number;   // Date.now() al guardar
+  data: any;         // ReconnectionData del connectionManager
+}
+
+export const persistReconnectionState = async (data: any): Promise<void> => {
+  try {
+    const payload: PersistedReconnectionState = { savedAt: Date.now(), data };
+    await AsyncStorage.setItem(STORAGE_KEYS.RECONNECTION_STATE, JSON.stringify(payload));
+  } catch (error) {
+    console.error('Error persisting reconnection state:', error);
+  }
+};
+
+export const loadReconnectionState = async (): Promise<PersistedReconnectionState | null> => {
+  try {
+    const jsonValue = await AsyncStorage.getItem(STORAGE_KEYS.RECONNECTION_STATE);
+    return jsonValue != null ? JSON.parse(jsonValue) : null;
+  } catch (error) {
+    console.error('Error loading reconnection state:', error);
+    return null;
+  }
+};
+
+export const clearReconnectionState = async (): Promise<void> => {
+  try {
+    await AsyncStorage.removeItem(STORAGE_KEYS.RECONNECTION_STATE);
+  } catch (error) {
+    console.error('Error clearing reconnection state:', error);
   }
 };
 
