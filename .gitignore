@@ -66,5 +66,3 @@ yarn-error.log
 # testing
 /coverage
 
-# Assets (no necesarios en repo)
-src/assets/
