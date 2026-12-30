@@ -3,14 +3,7 @@ apply plugin: "com.android.application"
 subprojects {
     afterEvaluate { project ->
         if (project.hasProperty('android')) {
-            project.// Firma de release desde android/keystore.properties (fuera de git; ver signingConfigs.release).
-def keystorePropsFile = rootProject.file("keystore.properties")
-def keystoreProps = new Properties()
-if (keystorePropsFile.exists()) {
-    keystorePropsFile.withInputStream { keystoreProps.load(it) }
-}
-
-android {
+            project.android {
                 compileSdkVersion 34
             }
         }
@@ -84,6 +77,13 @@ def enableProguardInReleaseBuilds = false
  * this variant is about 6MiB larger per architecture than default.
  */
 def jscFlavor = 'org.webkit:android-jsc:+'
+
+// Firma de release desde android/keystore.properties (fuera de git; ver signingConfigs.release).
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
 
 android {
     ndkVersion rootProject.ext.ndkVersion
