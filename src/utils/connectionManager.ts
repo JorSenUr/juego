@@ -148,6 +148,16 @@ export type GameEvent =
   | {
       type: 'SHOW_RECONNECTION_MODAL';
       data: {};
+    }
+  | {
+      // El maestro rechaza la entrada (p. ej. nombre ya en uso en la partida)
+      type: 'JOIN_REJECTED';
+      data: { reason: 'NAME_TAKEN' };
+    }
+  | {
+      // Evento local del esclavo: el socket se cerró sin haberlo pedido y sin ronda en curso
+      type: 'CONNECTION_LOST';
+      data: {};
     };
 
 type EventCallback = (event: GameEvent) => void;
@@ -251,7 +261,22 @@ class ConnectionManager {
         }
       });
       this.clients.clear();
-      
+
+      // Cerrar un servidor anterior que siguiera escuchando: un segundo listen en el mismo
+      // puerto falla en silencio y deja el viejo huérfano
+      if (this.server) {
+        try { this.server.close(); } catch (e) {}
+        this.server = null;
+      }
+      // Restos de una partida anterior: con currentGameConfig sin limpiar, quien entrara
+      // al lobby nuevo se trataba como reconexión y recibía GAME_START al instante
+      this.currentGameConfig = null;
+      this.pendingReconnections = [];
+      this.expectedPlayersAfterReconnect = [];
+      this.roundParticipants = [];
+      this.submittedScores.clear();
+      this.clearScoreTimeout();
+
       this.isServer = true;
       this.myName = playerName;
       this.gameState = 'waiting';
@@ -282,6 +307,23 @@ class ConnectionManager {
             
             // ⚠️ Limpiar socket viejo ANTES de guardar el nuevo
             const existingSocket = this.clients.get(playerName);
+
+            // Nombre repetido: el del propio maestro, o en el lobby el de otro jugador cuyo
+            // socket sigue vivo (responde a los latidos). Se rechaza con aviso; antes el
+            // segundo expulsaba en silencio al primero o no aparecía en la lista.
+            const sameAsMaster = playerName === this.myName;
+            const liveDuplicateInLobby = this.currentGameConfig === null
+              && !!existingSocket && existingSocket !== socket
+              && (Date.now() - (this.lastHeartbeatReceived.get(playerName) || 0)) < 15000;
+            if (sameAsMaster || liveDuplicateInLobby) {
+              console.log(`⛔ Entrada rechazada: el nombre "${playerName}" ya está en uso`);
+              try {
+                socket.write(JSON.stringify({ type: 'JOIN_REJECTED', data: { reason: 'NAME_TAKEN' } }) + '\n');
+              } catch (e) {}
+              setTimeout(() => { try { socket.destroy(); } catch (e) {} }, 300);
+              return;
+            }
+
             if (existingSocket && existingSocket !== socket) {
               console.log(`🔄 Cerrando socket antiguo de ${playerName}`);
               existingSocket.destroy();
@@ -334,7 +376,8 @@ class ConnectionManager {
   async connectToDevice(serverIp: string, playerName: string): Promise<boolean> {
     return new Promise((resolve) => {
       let resolved = false;
-      
+      let destroyOldSocket = () => {};
+
       const timeout = setTimeout(() => {
         if (!resolved) {
           resolved = true;
@@ -345,6 +388,7 @@ class ConnectionManager {
           this.clientSocket.destroy();
           this.clientSocket = null;
         }
+          destroyOldSocket();
           resolve(false);
         }
       }, 5000);
@@ -353,7 +397,22 @@ class ConnectionManager {
         this.isServer = false;
         this.myName = playerName;
         this.serverIp = serverIp;
-        
+
+        // Cerrar el socket anterior si lo hubiera (reconexión con el viejo aún abierto):
+        // sin esto quedaban dos conexiones y el cierre de la vieja disparaba otra reconexión
+        // Se le quitan los listeners ya, pero se destruye DESPUÉS de anunciar el nuevo: si
+        // el maestro viera cerrarse el viejo antes del PLAYER_JOINED, lo tomaría por abandono
+        const oldSocket = this.clientSocket;
+        if (oldSocket) {
+          this.clientSocket = null;
+          try { oldSocket.removeAllListeners(); } catch (e) {}
+        }
+        destroyOldSocket = () => {
+          if (oldSocket) {
+            try { oldSocket.destroy(); } catch (e) {}
+          }
+        };
+
         this.clientSocket = TcpSocket.createConnection(
           {
             port: SERVER_PORT,
@@ -369,6 +428,8 @@ class ConnectionManager {
                 type: 'PLAYER_JOINED',
                 data: { playerName }
               });
+              // El maestro ya sabe del socket nuevo y sustituye él mismo el anterior
+              setTimeout(destroyOldSocket, 500);
 
               // Listener permanente de error (solo después de conectar)
               this.clientSocket.on('error', (error: any) => {
@@ -398,6 +459,7 @@ class ConnectionManager {
               this.clientSocket.destroy();
               this.clientSocket = null;
             }
+            destroyOldSocket();
             resolve(false);
           }
         });
@@ -425,7 +487,13 @@ class ConnectionManager {
           }
         });
 
+        const thisSocket = this.clientSocket;
         this.clientSocket.on('close', () => {
+          // Cierre de un socket que ya no es el vigente (desconexión pedida, sustituido por
+          // una reconexión o intento fallido): no es una pérdida de conexión
+          if (this.clientSocket !== thisSocket) {
+            return;
+          }
           console.log('🔌 Desconectado del servidor');
           this.stopClientWatchdog(); // evitar que el watchdog dispare sobre un socket ya cerrado
 
@@ -439,6 +507,11 @@ class ConnectionManager {
           if (this.gameState !== 'waiting') {
             console.log('🔄 Conexión perdida durante partida, intentando reconectar...');
             this.attemptAutoReconnect();
+          } else {
+            // Sin ronda en curso (lobby o entre rondas): avisar a la interfaz. Antes el
+            // esclavo se quedaba viendo «conectado» con el maestro ya desaparecido.
+            this.clientSocket = null;
+            this.eventCallbacks.forEach(callback => callback({ type: 'CONNECTION_LOST', data: {} }));
           }
         });
         
@@ -541,6 +614,20 @@ class ConnectionManager {
           
         case 'ALL_SCORES':
           this.gameState = 'waiting';
+          break;
+
+        case 'ROUND_ABANDONED':
+          this.gameState = 'waiting';
+          break;
+
+        case 'JOIN_REJECTED':
+          // El maestro no nos admite: cerrar sin tratarlo como pérdida de conexión
+          this.stopClientWatchdog();
+          if (this.clientSocket) {
+            const rejected = this.clientSocket;
+            this.clientSocket = null;
+            try { rejected.destroy(); } catch (e) {}
+          }
           break;
 
         case 'GAME_FINALIZE':
@@ -945,6 +1032,17 @@ class ConnectionManager {
     }
   }
 
+  // El maestro abandona la ronda en curso: vuelta a waiting en ambos lados, sin puntuar
+  abandonRound(): void {
+    if (!this.isServer) return;
+    this.gameState = 'waiting';
+    this.roundParticipants = [];
+    this.submittedScores.clear();
+    this.clearScoreTimeout();
+    this.sendEvent({ type: 'ROUND_ABANDONED', data: {} });
+    this.processPendingReconnections();
+  }
+
   forceAllScores(): void {
     if (this.isServer && this.submittedScores.size > 0) {
       console.log('⚠️ Forzando envío de puntuaciones con jugadores faltantes');
@@ -1200,9 +1298,13 @@ class ConnectionManager {
       if (this.reconnectionData.role === 'server') {
         // MAESTRO: reiniciar servidor
         console.log('👑 Reconectando como MAESTRO...');
+        // startServer limpia el estado de ronda (es lo correcto para una partida nueva);
+        // aquí se reanuda la misma, así que las puntuaciones ya recibidas se conservan
+        const scoresSoFar = new Map(this.submittedScores);
         const started = await this.startServer(this.reconnectionData.playerName);
-        
+
         if (started) {
+          this.submittedScores = scoresSoFar;
           console.log('✅ Servidor reiniciado correctamente');
           this.gameState = this.reconnectionData.gameState;
           this.currentGameConfig = this.reconnectionData.currentGameConfig;

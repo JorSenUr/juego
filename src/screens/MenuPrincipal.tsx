@@ -63,6 +63,9 @@ const MenuPrincipal = ({ navigate, goBack }: MenuPrincipalProps) => {
 
   const handleJuegoLocal = async () => {
     if (hasGameInProgress && !isOnlineGame) {
+      // Haber sido esclavo online dejaba isMasterDevice en false y la partida local
+      // arrancaba con la interfaz de dispositivo secundario, sin letra ni temporizador
+      await updateConfig({ freeMode: false, isMasterDevice: true });
       navigate('PantallaJuego');
       return;
     }
@@ -76,7 +79,7 @@ const MenuPrincipal = ({ navigate, goBack }: MenuPrincipalProps) => {
       return;
     }
 
-    await updateConfig({ freeMode: false, onlineGameInProgress: false });
+    await updateConfig({ freeMode: false, onlineGameInProgress: false, isMasterDevice: true });
     navigate('ConfiguracionPartida');
   };
 

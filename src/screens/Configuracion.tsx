@@ -82,6 +82,14 @@ const Configuracion = ({ navigate, goBack }: ConfiguracionProps) => {
   };
 
   const handleResetConfig = () => {
+    if (getCurrentConfig().onlineGameInProgress) {
+      Alert.alert(
+        'Partida online en curso',
+        'Termina o abandona la partida online antes de resetear la configuración.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
     Alert.alert(
       'RESETEAR CONFIGURACIÓN',
       '¿Estás seguro de que quieres volver a los valores por defecto? Se perderán todos los cambios.',

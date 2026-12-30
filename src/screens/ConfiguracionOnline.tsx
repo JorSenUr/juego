@@ -27,6 +27,8 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
   const [playerName, setPlayerName] = useState<string>(config.playerNames[0] || 'Nombre');
   const [serverIdentifier, setServerIdentifier] = useState<string>(config.lastServerIdentifier || '');
   
+  const [paperMode, setPaperMode] = useState<boolean>(config.paperMode);
+
   const serverEventListenerRef = useRef<((event: any) => void) | null>(null);
 
   useEffect(() => {
@@ -101,34 +103,64 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
     const serverIp = await connectionManager.buildIpFromIdentifier(idNum);
     console.log(`🔗 Conectando a: ${serverIp}`);
 
-    const connected = await connectionManager.connectToDevice(serverIp, playerName.trim() || 'Jugador');
-    
-    if (connected) {
-      setUserRole('slave');
-      // Recordar el nombre para la próxima vez (mejora a)
-      const names = [...getCurrentConfig().playerNames];
-      names[0] = playerName.trim() || 'Jugador';
-      await updateConfig({
-        isMasterDevice: false,
-        lastServerIdentifier: idNum,
-        playerNames: names,
-      });
-      
-      // Limpiar listener anterior si existe
+    // El listener se registra ANTES de conectar: la lista de jugadores o un GAME_START
+    // inmediato (partida ya empezada) llegaban antes de que hubiera quien los escuchara
+    if (serverEventListenerRef.current) {
+      connectionManager.removeEventListener(serverEventListenerRef.current);
+    }
+    const resetToSetup = () => {
       if (serverEventListenerRef.current) {
         connectionManager.removeEventListener(serverEventListenerRef.current);
+        serverEventListenerRef.current = null;
       }
-      
-      // Crear y guardar el listener
-      const listener = async (event: any) => {
+      setUserRole('none');
+      setConnectedPlayers([]);
+    };
+    const listener = async (event: any) => {
         if (event.type === 'PLAYERS_LIST_UPDATE') {
           setConnectedPlayers(event.data.players);
         }
-        
+
+        if (event.type === 'JOIN_REJECTED') {
+          resetToSetup();
+          Alert.alert(
+            'Nombre en uso',
+            'Ya hay un jugador con ese nombre en la partida. Cambia tu nombre y vuelve a conectar.',
+            [{ text: 'OK' }]
+          );
+        }
+
+        // El organizador canceló o desapareció estando en el lobby
+        if ((event.type === 'CONNECTION_LOST' || event.type === 'SHOW_RECONNECTION_MODAL')
+            && !getCurrentConfig().onlineGameInProgress) {
+          resetToSetup();
+          await connectionManager.disconnect();
+          Alert.alert(
+            'Partida cerrada',
+            'El organizador ha cerrado la partida o se ha perdido la conexión.',
+            [{ text: 'OK' }]
+          );
+        }
+
         if (event.type === 'GAME_START') {
           console.log('🎮 Esclavo recibió GAME_START, sincronizando config...');
-          
-          await updateConfig({ 
+
+          // Guardar los ajustes propios antes de adoptar los del organizador; se
+          // restauran solos al terminar la partida (ver updateConfig)
+          const own = getCurrentConfig();
+          const backup = own.slaveBackup ?? {
+            paperMode: own.paperMode,
+            warningEnabled: own.warningEnabled,
+            warningSeconds: own.warningSeconds,
+            showTimer: own.showTimer,
+            endGameAlertEnabled: own.endGameAlertEnabled,
+            endGameAlertTitle: own.endGameAlertTitle,
+            selectedVersionId: own.selectedVersionId,
+            selectedListId: own.selectedListId,
+          };
+
+          await updateConfig({
+            slaveBackup: backup,
             onlineGameInProgress: true,
             paperMode: event.data.paperMode,
             warningEnabled: event.data.warningEnabled,
@@ -141,13 +173,26 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
           console.log('✅ Config sincronizado, navegando a PantallaJuego');
           navigate('PantallaJuego');
         }
-      };
-      
-      connectionManager.onEvent(listener);
-      serverEventListenerRef.current = listener;
-        
+    };
+    connectionManager.onEvent(listener);
+    serverEventListenerRef.current = listener;
+
+    const connected = await connectionManager.connectToDevice(serverIp, playerName.trim() || 'Jugador');
+
+    if (connected) {
+      setUserRole('slave');
+      // Recordar el nombre para la próxima vez (mejora a)
+      const names = [...getCurrentConfig().playerNames];
+      names[0] = playerName.trim() || 'Jugador';
+      await updateConfig({
+        isMasterDevice: false,
+        lastServerIdentifier: idNum,
+        playerNames: names,
+      });
+
       console.log('✅ Conectado a partida');
     } else {
+      resetToSetup();
       Alert.alert(
         'Error de conexión', 
         `No se pudo conectar al dispositivo ${idNum}.\n\nVerifica:\n• Que el organizador haya iniciado partida\n• Que estén en la misma red WiFi\n• Que el identificador sea correcto`,
@@ -260,6 +305,20 @@ const ConfiguracionOnline = ({ navigate, goBack }: ConfiguracionOnlineProps) => 
                 <Text style={styles.playerItem}>⏳ Esperando...</Text>
               )}
             </View>
+
+            {/* El modo se elige aquí: antes se heredaba, sin verse, de la última partida local */}
+            <TouchableOpacity
+              style={styles.configButtonDiscrete}
+              onPress={async () => {
+                const next = !getCurrentConfig().paperMode;
+                setPaperMode(next);
+                await updateConfig({ paperMode: next });
+              }}
+            >
+              <Text style={styles.configButtonDiscreteText}>
+                📝 Modo papel y boli: {getCurrentConfig().paperMode ? 'SÍ' : 'NO'}
+              </Text>
+            </TouchableOpacity>
 
             <TouchableOpacity 
               style={styles.configButtonDiscrete}

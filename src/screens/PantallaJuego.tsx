@@ -47,11 +47,15 @@ interface PantallaJuegoProps {
   goBack: () => void;
   onGameModeChange?: (mode: 'waiting' | 'playing' | 'scoring' | 'offlineScoring' | 'reviewing') => void;
   gameMode?: 'waiting' | 'playing' | 'scoring' | 'offlineScoring' | 'reviewing';
+  // Avisa a App de que la puntuación online ya se envió (para bloquear el «Atrás»)
+  onScoresSentChange?: (sent: boolean) => void;
+  // Devuelve (y consume) un ROUND_START que llegó con esta pantalla sin montar
+  takePendingRoundStart?: () => any;
 }
 
 type GameMode = 'waiting' | 'playing' | 'scoring' | 'offlineScoring' | 'reviewing';
 
-const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeFromApp }: PantallaJuegoProps) => {
+const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeFromApp, onScoresSentChange, takePendingRoundStart }: PantallaJuegoProps) => {
 
   //ESTADOS Y REFERENCIAS
   const [gameMode, setGameMode] = useState<GameMode>(gameModeFromApp || 'waiting');
@@ -93,6 +97,8 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
   // Letras ya jugadas en juego rápido (no persiste rondas, así que se lleva en memoria);
   // en el resto de modos las letras usadas salen de las rondas guardadas (mejora d)
   const freeModeUsedLettersRef = useRef<string[]>([]);
+  // Evita guardar dos veces la misma ronda local; se rearma al empezar la siguiente
+  const savingRoundRef = useRef(false);
 
   // Guard de fin de ronda. Doble función: (a) idempotencia — el esclavo online tiene timer
   // local Y recibe TIMER_END del maestro; sin esto la ronda termina dos veces (doble sonido /
@@ -104,7 +110,19 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
 
   // FUNCIONES Y EFECTOS
   useEffect(() => {
+    if (onScoresSentChange) {
+      onScoresSentChange(waitingForScores);
+    }
+  }, [waitingForScores]);
+
+  useEffect(() => {
     initializeGame();
+    // El organizador inició la ronda mientras esta pantalla no estaba montada (el esclavo
+    // estaba en el menú, en resultados o entrando a la partida): aplicarla ahora
+    const pendingRoundStart = takePendingRoundStart ? takePendingRoundStart() : null;
+    if (pendingRoundStart) {
+      handleRoundStartReceived(pendingRoundStart);
+    }
     return () => {
       if (timerRef.current) {
         timerRef.current.stop();
@@ -225,7 +243,10 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
     setPlayerScores(Array(config.numberOfPlayers).fill(''));
     
     // 4. Calcular delay de red
-    const delay = Date.now() - timestamp;
+    // La marca de tiempo viene del reloj del maestro: si los relojes de los dos móviles no
+    // coinciden, la resta no mide el retraso de red. Se acota a 0–3 s; el final de ronda
+    // lo marca de todos modos el TIMER_END del maestro.
+    const delay = Math.min(3000, Math.max(0, Date.now() - timestamp));
     const adjustedDuration = timerDuration - delay;
     
     console.log(`⏱️ Timer: duración=${timerDuration}ms, delay=${delay}ms, ajustado=${adjustedDuration}ms`);
@@ -269,6 +290,7 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
 
   const handleRoundAbandonedReceived = () => {
     console.log('📩 handleRoundAbandonedReceived procesando ROUND_ABANDONED');
+    roundEndedRef.current = true; // ya no hay ronda en marcha: un TIMER_END tardío se ignora
     
     const config = getCurrentConfig();
     
@@ -415,6 +437,7 @@ const PantallaJuego = ({ navigate, goBack, onGameModeChange, gameMode: gameModeF
 
   const startNewGame = async() => {
     roundEndedRef.current = false; // nueva ronda: rearmar el guard de fin de ronda
+    savingRoundRef.current = false;
     const gameConfig = getCurrentConfig();
 
     if (currentList.id !== gameConfig.selectedListId) {
@@ -619,12 +642,11 @@ const handleLetterContainerPress = () => {
             setScores(Array(currentList.categories.length).fill(-1));
             const config = getCurrentConfig();
             setPlayerScores(Array(config.numberOfPlayers).fill(''));
+            roundEndedRef.current = true; // ya no hay ronda en marcha
             if (config.onlineGameInProgress && config.isMasterDevice) {
-              connectionManager.sendEvent({
-                type: 'ROUND_ABANDONED',
-                data: {}
-              });
-            }        
+              // Devuelve el estado de red a waiting en ambos lados y avisa a los esclavos
+              connectionManager.abandonRound();
+            }
           }
         },
         {
@@ -755,6 +777,11 @@ const handleLetterContainerPress = () => {
     
     // Solo guardar si NO es modo libre
     if (!config.freeMode) {
+      // Dos toques rápidos en «GUARDAR» guardaban la ronda dos veces
+      if (savingRoundRef.current) {
+        return;
+      }
+      savingRoundRef.current = true;
       try {
         await saveCurrentGameRound(roundData);
         
@@ -766,6 +793,7 @@ const handleLetterContainerPress = () => {
           'No se pudo guardar la ronda. Por favor, intenta de nuevo.',
           [{ text: 'OK' }]
         );
+        savingRoundRef.current = false;
         return;
       }
     }

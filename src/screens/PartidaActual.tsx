@@ -105,8 +105,11 @@ const PartidaActual = ({ navigate, goBack, hideTerminarButton = false }: Partida
               });
               
               await new Promise(resolve => setTimeout(resolve, 500));
+              // Cerrar el servidor: sin esto seguía abierto y la siguiente partida
+              // arrancaba sola en los esclavos que se conectaban
+              await connectionManager.disconnect();
             }
-          
+
             // Finalizar partida
             await finalizeCurrentGame();
             Alert.alert(

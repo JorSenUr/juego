@@ -33,6 +33,10 @@ export interface GameConfig {
   availableLetters: string[];
   avoidRepeatLetters: boolean; // no repetir letra dentro de la misma partida
 
+  // Ajustes propios del esclavo guardados mientras dura una partida online (en la que
+  // rigen los del organizador); se restauran al terminar la partida
+  slaveBackup: Partial<GameConfig> | null;
+
   // Sound settings
   soundTimerEnabled: boolean;
   soundEndEnabled: boolean;
@@ -71,6 +75,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   // Letters (letras por defecto sin las difíciles K, Q, W, X, Y, Z)
   availableLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
   avoidRepeatLetters: true,
+  slaveBackup: null,
 
   // Sound settings
   soundTimerEnabled: true,
@@ -94,11 +99,23 @@ export const getCurrentConfig = (): GameConfig => {
 
 export const updateConfig = async (newConfig: Partial<GameConfig>): Promise<void> => {
   currentConfig = { ...currentConfig, ...newConfig };
+  // Fin de la partida online: el esclavo recupera sus propios ajustes
+  if (newConfig.onlineGameInProgress === false && currentConfig.slaveBackup) {
+    currentConfig = { ...currentConfig, ...currentConfig.slaveBackup, slaveBackup: null };
+  }
   await saveConfig(currentConfig);
 };
 
 export const resetConfigToDefault = async (): Promise<void> => {
-  currentConfig = { ...DEFAULT_CONFIG };
+  // Se resetean los ajustes, no los datos: nombres, favoritos e identificador se conservan
+  currentConfig = {
+    ...DEFAULT_CONFIG,
+    playerNames: currentConfig.playerNames,
+    numberOfPlayers: currentConfig.numberOfPlayers,
+    favoritePlayers: currentConfig.favoritePlayers,
+    lastServerIdentifier: currentConfig.lastServerIdentifier,
+    isMasterDevice: currentConfig.isMasterDevice,
+  };
   await resetStorageConfig();
   await saveConfig(currentConfig);
 };

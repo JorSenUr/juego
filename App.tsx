@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   StatusBar,
   Alert,
+  BackHandler,
 } from 'react-native';
 import MenuPrincipal from './src/screens/MenuPrincipal';
 import Configuracion from './src/screens/Configuracion';
@@ -33,6 +34,15 @@ const App = () => {
   const [configReturnScreen, setConfigReturnScreen] = useState<Screen>('MenuPrincipal');
   const [gameReturnScreen, setGameReturnScreen] = useState<Screen>('MenuPrincipal');
   const [previousAppState, setPreviousAppState] = useState(AppState.currentState);
+  // Cambia cada vez que se navega al menú: lo remonta para que relea el estado de la partida
+  const [menuKey, setMenuKey] = useState(0);
+  // El jugador ya envió su puntuación online y espera al resto: no se puede volver atrás
+  const [scoresSent, setScoresSent] = useState(false);
+  // Pantalla actual visible desde el listener global (registrado una sola vez)
+  const currentScreenRef = useRef<Screen>('MenuPrincipal');
+  currentScreenRef.current = currentScreen;
+  // ROUND_START recibido con la pantalla de juego sin montar: se le entrega al montarse
+  const pendingRoundStartRef = useRef<any>(null);
   
 
   useEffect(() => {
@@ -52,7 +62,11 @@ const App = () => {
         const discardAndReset = async () => {
           await clearReconnectionState();
           await connectionManager.disconnect();
+          // Las rondas de la partida online interrumpida pasan al historial: si no,
+          // quedarían como una «partida local en curso» que bloquea el menú
+          await finalizeCurrentGame();
           await updateConfig({ onlineGameInProgress: false });
+          setMenuKey(k => k + 1);
         };
 
         Alert.alert(
@@ -87,7 +101,13 @@ const App = () => {
       // Caso normal (sin snapshot o caducado): resetear conexiones al abrir la app
       await clearReconnectionState();
       await connectionManager.disconnect();
+      if (config.onlineGameInProgress) {
+        // La app se cerró con una partida online a medias y ya no es recuperable:
+        // sus rondas pasan al historial en vez de quedar como «partida local en curso»
+        await finalizeCurrentGame();
+      }
       await updateConfig({ onlineGameInProgress: false });
+      setMenuKey(k => k + 1);
     };
     init();
   }, []);
@@ -98,7 +118,7 @@ const App = () => {
       setScreenTitle(title);
     };
     updateTitle();
-  }, [currentScreen]);
+  }, [currentScreen, gameMode]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', async (nextAppState) => {
@@ -179,10 +199,12 @@ const App = () => {
         
         console.log('🎮 GAME_FINALIZE recibido, finalizando partida...');
         
-        await finalizeCurrentGame();
+        // Desconectar primero: el maestro cierra los sockets medio segundo después de avisar,
+        // y ese cierre no debe verse como una pérdida de conexión
         await connectionManager.disconnect();
+        await finalizeCurrentGame();
         await updateConfig({ onlineGameInProgress: false });
-        
+
         // TEXTO ORIGINAL RESTAURADO
         Alert.alert('Partida Terminada', 'El organizador ha terminado la partida. Tus puntuaciones se han guardado.', [
           { text: 'OK', onPress: () => navigate('MenuPrincipal') }
@@ -239,7 +261,18 @@ const App = () => {
         }
       }
 
-      if (event.type === 'SHOW_RECONNECTION_MODAL') {
+      // El esclavo no está en la pantalla de juego (menú, puntuaciones, resultados…) y el
+      // organizador inicia una ronda: llevarlo a la pantalla de juego con el evento guardado
+      if (event.type === 'ROUND_START') {
+        const config = getCurrentConfig();
+        if (!config.isMasterDevice && config.onlineGameInProgress && currentScreenRef.current !== 'PantallaJuego') {
+          pendingRoundStartRef.current = event;
+          setGameMode('waiting');
+          setCurrentScreen('PantallaJuego');
+        }
+      }
+
+      if (event.type === 'SHOW_RECONNECTION_MODAL' || event.type === 'CONNECTION_LOST') {
         const config = getCurrentConfig();
         
         // Solo mostrar si somos esclavo
@@ -289,9 +322,18 @@ const App = () => {
   }, []);
 
   const navigate = (screen: Screen, options?: { from?: Screen }) => {
-    // Si van a Configuración, recordar desde dónde vienen
-    if (screen === 'Configuracion' && options?.from) {
-      setConfigReturnScreen(options.from);
+    // Si van a Configuración, recordar desde dónde vienen. Sin origen explícito se vuelve
+    // al menú: el valor de una visita anterior no debe sobrevivir
+    if (screen === 'Configuracion') {
+      setConfigReturnScreen(options?.from ?? 'MenuPrincipal');
+    }
+
+    // Cada llegada al menú lo remonta para que relea si hay partida en curso
+    if (screen === 'MenuPrincipal') {
+      setMenuKey(k => k + 1);
+    }
+    if (screen !== 'PantallaJuego') {
+      setScoresSent(false);
     }
     
     // Si van a PantallaJuego desde ConfiguracionPartida o ConfiguracionOnline, recordarlo
@@ -323,6 +365,9 @@ const App = () => {
       }
       
       if (gameMode === 'offlineScoring') {
+        if (scoresSent) {
+          return; // puntuación ya enviada: no hay vuelta atrás
+        }
         setGameMode('scoring');
         return;
       }
@@ -366,12 +411,16 @@ const App = () => {
     }
 
     if (currentScreen === 'ConfiguracionOnline') {
-        // Vuelve a elegir rol si cancelas la conexión
+        // Salir del lobby lo cierra de verdad: el maestro apaga el servidor y el esclavo
+        // avisa y se desconecta. Sin esto la sesión seguía viva en segundo plano.
+        await connectionManager.leaveGame();
+        await updateConfig({ onlineGameInProgress: false });
         setCurrentScreen('SeleccionRol');
         return;
     }
 
     // Todas las demás pantallas: ir a MenuPrincipal
+    setMenuKey(k => k + 1);
     setCurrentScreen('MenuPrincipal');
   };
 
@@ -406,6 +455,7 @@ const App = () => {
     if (currentScreen === 'PantallaJuego' && gameMode === 'playing') return false;
     if (currentScreen === 'PantallaJuego' && gameMode === 'scoring') return false;
     if (currentScreen === 'PantallaJuego' && gameMode === 'offlineScoring' && config.paperMode) return false;
+    if (currentScreen === 'PantallaJuego' && gameMode === 'offlineScoring' && scoresSent) return false;
 
     if (currentScreen === 'PantallaJuego') {
       return gameMode !== 'scoring';
@@ -421,11 +471,11 @@ const App = () => {
     
     return (
       <>
-        {currentScreen === 'MenuPrincipal' && <MenuPrincipal {...navigationProps} />}
+        {currentScreen === 'MenuPrincipal' && <MenuPrincipal key={menuKey} {...navigationProps} />}
         
         {currentScreen === 'Configuracion' && <Configuracion {...navigationProps} />}
         
-        {(currentScreen === 'ConfiguracionPartida' || configReturnScreen === 'ConfiguracionPartida') && (
+        {(currentScreen === 'ConfiguracionPartida' || (currentScreen === 'Configuracion' && configReturnScreen === 'ConfiguracionPartida')) && (
           <View style={{ display: currentScreen === 'ConfiguracionPartida' ? 'flex' : 'none', flex: 1 }}>
             <ConfiguracionPartida {...navigationProps} />
           </View>
@@ -434,14 +484,24 @@ const App = () => {
         {/* Renderizado de SeleccionRol añadido */}
         {currentScreen === 'SeleccionRol' && <SeleccionRol {...navigationProps} />} 
         
-        {(currentScreen === 'ConfiguracionOnline' || configReturnScreen === 'ConfiguracionOnline') && (
+        {(currentScreen === 'ConfiguracionOnline' || (currentScreen === 'Configuracion' && configReturnScreen === 'ConfiguracionOnline')) && (
           <View style={{ display: currentScreen === 'ConfiguracionOnline' ? 'flex' : 'none', flex: 1 }}>
             <ConfiguracionOnline {...navigationProps} />
           </View>
         )}
         
         {currentScreen === 'PantallaJuego' && (
-          <PantallaJuego {...navigationProps} onGameModeChange={setGameMode} gameMode={gameMode} />
+          <PantallaJuego
+            {...navigationProps}
+            onGameModeChange={setGameMode}
+            gameMode={gameMode}
+            onScoresSentChange={setScoresSent}
+            takePendingRoundStart={() => {
+              const ev = pendingRoundStartRef.current;
+              pendingRoundStartRef.current = null;
+              return ev;
+            }}
+          />
         )}
         
         {currentScreen === 'Puntuaciones' && <Puntuaciones {...navigationProps} />}
@@ -450,6 +510,21 @@ const App = () => {
       </>
     );
   };
+
+  // Botón/gesto «atrás» de Android: mismo comportamiento que el «← Atrás» de la cabecera.
+  // En el menú deja salir de la app; donde la cabecera no ofrece atrás, no hace nada.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (currentScreen === 'MenuPrincipal') {
+        return false;
+      }
+      if (shouldShowBackButton()) {
+        goBack();
+      }
+      return true;
+    });
+    return () => sub.remove();
+  }, [currentScreen, gameMode, scoresSent, configReturnScreen]);
 
   return (
     <View style={styles.container}>
